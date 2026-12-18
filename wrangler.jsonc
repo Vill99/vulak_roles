@@ -17,11 +17,6 @@
 			// Replace with the id printed by `npx wrangler d1 create vulak-roles`
 			"database_id": "bc804409-7de8-49c5-9be4-9d3d0621007f",
 			"migrations_dir": "migrations"
-		},
-		{
-			"binding": "vulak_roles",
-			"database_name": "vulak-roles",
-			"database_id": "bc804409-7de8-49c5-9be4-9d3d0621007f"
 		}
 	],
 	// Serve on your domain. Requires gbros.us to be a zone in this Cloudflare account.
