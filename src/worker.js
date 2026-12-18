@@ -308,7 +308,7 @@ async function route(request, env, url, path) {
     // One statement, so two people pressing the button together can't both get through.
     const row = await env.DB.prepare(
       `INSERT INTO sheet_stamps (stamped_at, players, sheet)
-       SELECT ?1, ?2, ?3 WHERE (SELECT COALESCE(MAX(id), 0) FROM sheet_stamps) = ?4
+       SELECT ?1, ?2, ?3 WHERE (SELECT COALESCE(MAX(id), 0) FROM sheet_stamps) <= ?4
        RETURNING id`
     ).bind(sheet.generatedAt, players, JSON.stringify(sheet), lastId).first();
     if (!row) throw new HttpError(409, 'Someone else just stamped the sheet.');
@@ -389,6 +389,13 @@ async function route(request, env, url, path) {
         ),
       ]);
       return json({ roles: await getRoles(env) });
+    }
+
+    const deleteId = path.match(/^\/api\/admin\/stamps\/(\d+)$/)?.[1];
+    if (method === 'DELETE' && deleteId) {
+      const res = await env.DB.prepare('DELETE FROM sheet_stamps WHERE id = ?').bind(Number(deleteId)).run();
+      if (!res.meta.changes) throw new HttpError(404, 'That stamped sheet does not exist');
+      return json({ removed: Number(deleteId) });
     }
 
     if (method === 'DELETE' && path === '/api/admin/submissions') {

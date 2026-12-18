@@ -4,7 +4,7 @@ Role signup for the Vulak raid. Players rank the roles they're willing to play (
 
 - `/` is the player signup page. Players give a toon name for every role they'll play on their own character, and can remove themselves from all roles.
 - `/sheet` is the live roster everyone can refresh: every role, who fills each slot, and their toon or the bot they've been given.
-- `/history` lists stamped sheets. "Stamp sheet" on the sheet page saves who is in every position at that moment; do it once per Vulak. A stamped sheet never changes afterwards.
+- `/history` lists stamped sheets. "Stamp sheet" on the sheet page saves who is in every position at that moment; do it once per Vulak. A stamped sheet never changes afterwards. Anyone can stamp; deleting a stamp needs the admin password.
 - `/admin` is the admin panel (password protected), split into tabs: Roster, Sign-ups per role, Submissions, Priority order, Roles, Templates and Group Editor (a placeholder for now). Each tab has its own link, like `/admin#/templates`.
 
 ## How slotting works
@@ -94,6 +94,7 @@ Each submission is stored as:
 | POST | `/api/admin/templates/ID/use` | admin | Make a template the live priority order |
 | PUT | `/api/admin/templates/order` | admin | Sort the list `{ids:[...]}` |
 | PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, min, modes, bots}]}` |
+| DELETE | `/api/admin/stamps/ID` | admin | Delete a stamped sheet |
 | DELETE | `/api/admin/submissions` | admin | Clear every submission |
 | DELETE | `/api/admin/submissions/NAME` | admin | Clear one player |
 

@@ -35,3 +35,16 @@ test('bad stamps are refused', async () => {
   assert.equal((await call('POST', '/stamps', {})).status, 400);
   assert.equal((await call('GET', '/stamps/99')).status, 404);
 });
+
+test('only an admin can delete a stamp', async () => {
+  const call = setup();
+  await signup(call, 'Alice', 'Heals');
+  const first = (await call('POST', '/stamps', { lastId: 0 })).body.id;
+  const second = (await call('POST', '/stamps', { lastId: first })).body.id;
+  assert.equal((await call('DELETE', `/admin/stamps/${second}`, undefined, 'nope')).status, 401);
+  assert.equal((await call('DELETE', `/admin/stamps/${second}`)).status, 200);
+  assert.equal((await call('DELETE', `/admin/stamps/${second}`)).status, 404);
+  assert.deepEqual((await call('GET', '/stamps')).body.stamps.map((s) => s.id), [first]);
+  // Someone with the dialog open when a stamp is deleted can still stamp, and ids are never reused.
+  assert.equal((await call('POST', '/stamps', { lastId: second })).body.id, second + 1);
+});
