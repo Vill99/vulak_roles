@@ -40,3 +40,40 @@ test('most-needed list follows priority order and shows an open-ended role once'
   const next = needs(assign(roles, steps, [sub('E', 'dps')]), 10).next;
   assert.deepEqual(next.map((s) => `${s.roleId}#${s.n}`), ['brotheb#1', 'tank#1', 'cleric#1', 'cleric#2', 'cleric#3', 'dps#2']);
 });
+
+test('named bots cap how many players can fill a role as a bot, and each gets a name', () => {
+  const botRoles = [
+    { id: 'cleric', name: 'Cleric', min: 3, modes: ['me', 'bot'], bots: ['Clerbot1', 'Clerbot2'] },
+    { id: 'dps', name: 'DPS', min: 0, modes: ['me', 'bot'] },
+  ];
+  const s = (player, roleId, modes, toon) => ({ player, roles: [{ rank: 1, roleId, modes, toon }] });
+  const r = assign(botRoles, [], [
+    s('A', 'cleric', ['bot']),
+    s('B', 'cleric', ['bot']),
+    s('C', 'cleric', ['bot']),           // no bot left for C
+    s('D', 'cleric', ['me', 'bot'], 'Vill'), // either: should use own toon, not a bot
+  ]);
+  const clerics = r.slots.filter((x) => x.roleId === 'cleric' && x.player);
+  assert.equal(clerics.length, 3);
+  assert.deepEqual(r.bench, ['C']);
+  assert.deepEqual(clerics.filter((x) => x.mode === 'bot').map((x) => x.bot).sort(), ['Clerbot1', 'Clerbot2']);
+  assert.equal(clerics.find((x) => x.player === 'D').toon, 'Vill');
+});
+
+test('frees a bot by moving an either-way player to their own toon when needed', () => {
+  const botRoles = [
+    { id: 'brotheb', name: 'Brotheb', min: 1, modes: ['bot'], bots: ['Brotheb'] },
+    { id: 'tank', name: 'Tank', min: 1, modes: ['me', 'bot'], bots: ['Tankbot'] },
+  ];
+  const r = assign(botRoles, [], [
+    { player: 'A', roles: [{ rank: 1, roleId: 'tank', modes: ['bot'] }] },
+    { player: 'B', roles: [{ rank: 1, roleId: 'tank', modes: ['me', 'bot'], toon: 'Big' }, { rank: 2, roleId: 'brotheb', modes: ['bot'] }] },
+  ]);
+  assert.equal(r.bench.length, 0);
+  const tank = r.slots.find((x) => x.roleId === 'tank');
+  const bro = r.slots.find((x) => x.roleId === 'brotheb');
+  assert.equal(bro.player, 'B');
+  assert.equal(bro.bot, 'Brotheb');
+  assert.equal(tank.player, 'A');
+  assert.equal(tank.bot, 'Tankbot');
+});

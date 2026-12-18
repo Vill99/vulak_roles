@@ -2,7 +2,8 @@
 
 Role signup for the Vulak raid. Players rank the roles they're willing to play (with their own character, a shared "bot", or either), and an admin panel manages roles, minimums and submissions.
 
-- `/` is the player signup page.
+- `/` is the player signup page. Players give a toon name for every role they'll play on their own character, and can remove themselves from all roles.
+- `/sheet` is the live roster everyone can refresh: every role, who fills each slot, and their toon or the bot they've been given.
 - `/admin` is the admin panel (password protected).
 
 ## How slotting works
@@ -14,7 +15,7 @@ On every request the Worker (`src/assign.js`) fills those slots in order. If a s
 - The signup page shows progress per tier and the next unfilled slots ("Most needed right now").
 - The admin panel shows the full roster, who isn't placed, and lets you edit the priority order.
 
-Bots are treated as unlimited for now (apart from Brotheb and Policoth, which are single characters).
+**Bots.** In the admin Roles table, each role can list bot names. That caps how many players can fill the role as a bot, and each of them is given a specific bot, shown on the sheet. A role with no bot names has no cap, and its bot players show as "name TBD". Brotheb and Policoth start with one bot each. A player who ticked both Me and Bot plays their own toon, which leaves the bot for someone who can only play a bot.
 
 It runs as one Cloudflare Worker that serves the pages and a small API, with a D1 database for roles and submissions. Everything fits in Cloudflare's free plan.
 
@@ -59,7 +60,7 @@ Each submission is stored as:
 {
   "player": "Josh",
   "roles": [
-    { "rank": 1, "roleId": "cleric", "role": "Cleric", "modes": ["me", "bot"] },
+    { "rank": 1, "roleId": "cleric", "role": "Cleric", "modes": ["me", "bot"], "toon": "Vill" },
     { "rank": 2, "roleId": "brotheb", "role": "Brotheb", "modes": ["bot"] }
   ],
   "submittedAt": "2026-12-18T05:28:09.119Z",
@@ -75,11 +76,13 @@ Each submission is stored as:
 | --- | --- | --- | --- |
 | GET | `/api/roles` | anyone | Current roles |
 | GET | `/api/needs` | anyone | Tier progress and the next unfilled slots |
+| GET | `/api/sheet` | anyone | Every slot with player, toon or bot, plus the bench |
 | GET | `/api/submission?player=NAME` | anyone | One player's submission |
-| POST | `/api/submit` | anyone | `{player, roles:[{roleId, modes}]}` in preference order |
+| POST | `/api/submit` | anyone | `{player, roles:[{roleId, modes, toon}]}` in preference order (`toon` required when `modes` has `me`) |
+| DELETE | `/api/submission?player=NAME` | anyone | Withdraw from all roles |
 | GET | `/api/admin/state` | admin | Roles, priority steps, submissions and the current assignment |
 | PUT | `/api/admin/priorities` | admin | Replace the priority order `{steps:[{tier, roleId, target}]}` (`target` null = no limit) |
-| PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, min, modes}]}` |
+| PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, min, modes, bots}]}` |
 | DELETE | `/api/admin/submissions` | admin | Clear every submission |
 | DELETE | `/api/admin/submissions/NAME` | admin | Clear one player |
 

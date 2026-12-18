@@ -86,6 +86,16 @@ function setDirty(v) {
   if (v) msg('#roles-msg', 'Unsaved changes', 'muted');
 }
 
+function botsInput(r) {
+  const input = el('input', { type: 'text', value: (r.bots || []).join(', '), placeholder: 'no limit' });
+  input.setAttribute('aria-label', `${r.name} bot names`);
+  input.addEventListener('input', () => {
+    r.bots = input.value.split(',').map((b) => b.trim()).filter(Boolean);
+    setDirty(true);
+  });
+  return input;
+}
+
 function renderRoles() {
   const tbody = $('#roles');
   tbody.replaceChildren();
@@ -118,6 +128,7 @@ function renderRoles() {
       el('td', { className: 'num' }, min),
       el('td', {}, modeBox('me')),
       el('td', {}, modeBox('bot')),
+      el('td', {}, botsInput(r)),
       el('td', {}, del),
     ));
   });
@@ -161,7 +172,7 @@ function renderRoster() {
       el('td', {}, tier, `${ordinal(s.n)} ${s.role}`),
       el('td', { textContent: s.player || 'Open', style: 'font-weight:600' }),
       el('td', { textContent: s.player ? `#${s.rank}` : '' }),
-      el('td', { textContent: s.player ? s.modes.join('/') : '' }),
+      el('td', { textContent: !s.player ? '' : s.mode === 'bot' ? `Bot: ${s.bot || 'name TBD'}` : s.toon || '?' }),
     ));
   }
   const pct = (x) => `${x.filled}/${x.total}`;
@@ -256,7 +267,7 @@ function renderSubs() {
     const pills = s.roles.filter((r) => roleIds.has(r.roleId)).map((r, i) => {
       const kind = r.modes.length === 2 ? 'either' : r.modes[0];
       const label = r.modes.length === 2 ? 'me/bot' : r.modes[0];
-      return el('span', { className: 'pill ' + kind, textContent: `${i + 1}. ${r.role} (${label})` });
+      return el('span', { className: 'pill ' + kind, textContent: `${i + 1}. ${r.role} (${label}${r.toon ? `: ${r.toon}` : ''})` });
     });
     const remove = el('button', { type: 'button', className: 'danger', textContent: 'Remove' });
     remove.onclick = () => armed(remove, 'Confirm', async () => {
@@ -308,7 +319,7 @@ async function signIn(pw) {
 
 $('#login-form').addEventListener('submit', (e) => { e.preventDefault(); signIn($('#password').value); });
 $('#refresh').onclick = () => load().catch((e) => msg('#subs-msg', e.message, 'error'));
-$('#add-role').onclick = () => { draftRoles.push({ name: '', min: 0, modes: ['me', 'bot'] }); setDirty(true); renderRoles(); $('#roles tr:last-child input[type=text]').focus(); };
+$('#add-role').onclick = () => { draftRoles.push({ name: '', min: 0, modes: ['me', 'bot'], bots: [] }); setDirty(true); renderRoles(); $('#roles tr:last-child input[type=text]').focus(); };
 $('#save-roles').onclick = saveRoles;
 $('#discard-roles').onclick = () => { resetDraft(); msg('#roles-msg', ''); };
 $('#download').onclick = download;
