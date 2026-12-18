@@ -272,3 +272,11 @@ dialog.panel { color: var(--text); width: min(440px, calc(100vw - 32px)); paddin
 dialog.panel::backdrop { background: rgba(0, 0, 0, .6); }
 .stamp-warning { margin: 8px 0; color: var(--bad); font-weight: 700; }
 .stamp-warning:empty { display: none; }
+
+/* ---------- raid groups ---------- */
+body.wide header.top, body.wide main { max-width: 1800px; }
+.sheet-role td { vertical-align: top; }
+.sheet-role td:last-child { width: 45%; }
+.pill.tag { border-color: var(--accent); color: var(--accent); margin: 0; }
+.no-coth { color: var(--bad); font-size: 12px; font-weight: 700; font-style: normal; }
+.starts { color: var(--accent); font-size: 12px; font-style: normal; }

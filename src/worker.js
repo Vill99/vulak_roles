@@ -2,6 +2,7 @@
 // only /api/* reaches this code.
 
 import { assign, needs } from './assign.js';
+import { GROUPS } from './groups.js';
 import { stepsKey, usableSteps } from './templates.js';
 
 const MODES = ['me', 'bot'];
@@ -59,7 +60,7 @@ async function getRoles(env) {
 }
 
 async function getSteps(env) {
-  const { results } = await env.DB.prepare('SELECT tier, role_id, target FROM priority_steps ORDER BY sort').all();
+  const { results } = await env.DB.prepare('SELECT tier, role_id, target FROM priority_steps ORDER BY tier = \'extra\', sort').all();
   return results.map((r) => ({ tier: r.tier, roleId: r.role_id, target: r.target }));
 }
 
@@ -98,6 +99,7 @@ async function currentSheet(env) {
   return {
     roles: roles.map(({ id, name, min }) => ({ id, name, min })),
     slots,
+    groups: GROUPS,
     bench: assignment.bench,
     summary: assignment.summary,
     generatedAt: new Date().toISOString(),

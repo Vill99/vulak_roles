@@ -18,7 +18,7 @@ function render(data) {
   const mineMsg = $('#mine');
   if (me) {
     const onBench = data.bench.some((b) => b.toLowerCase() === me);
-    mineMsg.textContent = mine.length ? `You're on: ${mine.join(', ')}.` : onBench ? "You're signed up but not placed yet." : '';
+    mineMsg.textContent = mine.length ? `You're in ${mine.join('; ')}.` : onBench ? "You're signed up but not placed yet." : '';
     mineMsg.className = 'msg ' + (mine.length ? 'ok' : 'muted');
   }
   $('#updated').textContent = 'Updated ' + new Date(data.generatedAt).toLocaleTimeString();

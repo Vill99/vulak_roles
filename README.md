@@ -3,7 +3,7 @@
 Role signup for the Vulak raid. Players rank the roles they're willing to play (with their own character, a shared "bot", or either), and an admin panel manages roles, minimums and submissions.
 
 - `/` is the player signup page. Players give a toon name for every role they'll play on their own character, and can remove themselves from all roles.
-- `/sheet` is the live roster everyone can refresh: every role, who fills each slot, and their toon or the bot they've been given.
+- `/sheet` is the live sheet everyone can refresh: the raid groups in summoning (CoTH) order, who fills each place, and their toon or the bot they've been given. The groups are set in `src/groups.js`. Anyone placed in a slot that no group has room for shows under "No group yet".
 - `/history` lists stamped sheets. "Stamp sheet" on the sheet page saves who is in every position at that moment; do it once per Vulak. A stamped sheet never changes afterwards. Anyone can stamp; deleting a stamp needs the admin password.
 - `/admin` is the admin panel (password protected), split into tabs: Roster, Sign-ups per role, Submissions, Priority order, Roles, Templates and Group Editor (a placeholder for now). Each tab has its own link, like `/admin#/templates`.
 
@@ -82,7 +82,7 @@ Each submission is stored as:
 | GET | `/api/stamps/ID` | anyone | One stamped sheet |
 | POST | `/api/stamps` | anyone | Stamp the current sheet `{lastId}`, the newest stamp you know of (0 = none); 409 if there is a newer one |
 | GET | `/api/needs` | anyone | Tier progress and the next unfilled slots |
-| GET | `/api/sheet` | anyone | Every slot with player, toon or bot, plus the bench |
+| GET | `/api/sheet` | anyone | Every slot with player, toon or bot, plus the groups and the bench |
 | GET | `/api/submission?player=NAME` | anyone | One player's submission |
 | POST | `/api/submit` | anyone | `{player, proxy, roles:[{roleId, modes, toon}]}` in preference order (`toon` required when `modes` has `me`) |
 | DELETE | `/api/submission?player=NAME` | anyone | Withdraw from all roles |

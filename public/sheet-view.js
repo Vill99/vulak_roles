@@ -1,4 +1,4 @@
-// Draws a sheet: every role, who fills each slot, and their toon or bot.
+// Draws a sheet: the raid groups in summoning order, who fills each place, and their toon or bot.
 // Used by the live sheet and by stamped sheets in the history.
 
 const TIER_LABEL = { critical: 'Critical', minimum: 'Minimum', extra: 'Extra' };
@@ -28,8 +28,72 @@ function who(s) {
   return el('span', { className: 'who-toon', textContent: s.toon || '?' });
 }
 
+// Matches a sheet's slots to its groups. Returns {groups: [{name, rows}], rest}, where a row is
+// {label, slot, tag, coth, order}. `order` is the place in that group's summoning order, null for
+// those who start the group or must not be summoned. `rest` holds slots that no group has a place
+// for: everyone placed there, and required ones still open.
+export function arrange({ roles, slots, groups }) {
+  const roleById = new Map(roles.map((r) => [r.id, r]));
+  const key = (s) => `${s.roleId}#${s.n}`;
+  const slotByKey = new Map(slots.map((s) => [key(s), s]));
+  const many = (id) => slots.filter((s) => s.roleId === id).length > 1;
+  const name = (s) => roleById.get(s.roleId).name + (many(s.roleId) ? ` ${s.n}` : '');
+  const used = new Set();
+  const out = groups.map((g) => {
+    let order = 0;
+    const rows = g.places.filter((p) => roleById.has(p.roleId)).map((p) => {
+      used.add(key(p));
+      return {
+        label: p.label || name(p),
+        slot: slotByKey.get(key(p)) || { roleId: p.roleId, n: p.n, player: null },
+        tag: p.tag || null,
+        coth: p.coth || null,
+        order: p.coth ? null : ++order,
+      };
+    });
+    return { name: g.name, rows };
+  });
+  const rest = slots
+    .filter((s) => roleById.has(s.roleId) && !used.has(key(s)) && (s.player || s.tier !== 'extra'))
+    .map((slot) => ({ label: name(slot), slot, tag: null, coth: null, order: null }));
+  return { groups: out, rest };
+}
+
+// Where one player is, in words: ["Group 3 as Cleric 5 on Caraheal, CoTH #4"]. `me` is lowercase.
+export function placesOf(arranged, me) {
+  const on = (s) => (s.mode === 'bot' ? ` on ${s.bot || 'a bot'}` : s.toon ? ` on ${s.toon}` : '');
+  const isMe = (r) => !!me && r.slot.player?.toLowerCase() === me;
+  return [
+    ...arranged.groups.flatMap((g) => g.rows.filter(isMe).map((r) =>
+      r.coth === 'start' ? `then you start ${g.name}`
+        : `${g.name} as ${r.label}${on(r.slot)}, ${r.coth === 'no' ? 'do NOT take a CoTH' : `CoTH #${r.order}`}`)),
+    ...arranged.rest.filter(isMe).map((r) => `${r.label}${on(r.slot)}, no group yet`),
+  ];
+}
+
+function groupCard(title, rows, me, hint) {
+  const tbody = el('tbody');
+  for (const { label, slot, tag, coth, order } of rows) {
+    const isMine = me && slot.player?.toLowerCase() === me;
+    const what = el('td', {}, label);
+    if (tag) what.append(' ', el('span', { className: 'pill tag', textContent: tag }));
+    if (coth === 'no') what.append(el('div', { className: 'no-coth', textContent: 'DO NOT COTH' }));
+    if (coth === 'start') what.append(el('div', { className: 'starts', textContent: `Group begins once ${label} is CoTH'd` }));
+    const player = el('td', {});
+    if (slot.player) player.append(el('div', { style: 'font-weight:600', textContent: slot.player }), who(slot));
+    else player.append('Open', slot.tier === 'critical' ? el('span', { className: 'tier critical', textContent: 'Critical', style: 'margin:0 0 0 6px' }) : '');
+    tbody.append(el('tr', { className: (slot.player ? '' : 'open') + (isMine ? ' mine' : '') },
+      el('td', { className: 'n', textContent: order ?? '' }), what, player));
+  }
+  const filled = rows.filter((r) => r.slot.player).length;
+  return el('section', { className: 'panel sheet-role' },
+    el('h2', {}, title, el('span', { className: 'count muted', textContent: `${filled} / ${rows.length}` })),
+    hint ? el('p', { className: 'hint', textContent: hint }) : '',
+    el('table', {}, tbody));
+}
+
 // Fills the #summary, #grid, #bench-panel and #bench elements. `me` is the lowercase name of the
-// player to highlight; returns the slots they hold, as text.
+// player to highlight; returns where they are, as a list of texts.
 export function renderSheet(data, me) {
   const $ = (sel) => document.querySelector(sel);
   const { roles, slots, bench, summary } = data;
@@ -37,6 +101,18 @@ export function renderSheet(data, me) {
   if (summary.extra.total) chips.push(chip('Extras', summary.extra));
   $('#summary').replaceChildren(...chips);
 
+  $('#bench-panel').classList.toggle('hidden', !bench.length);
+  $('#bench').textContent = bench.join(', ');
+
+  if (data.groups) {
+    const arranged = arrange(data);
+    const cards = arranged.groups.map((g) => groupCard(g.name, g.rows, me));
+    if (arranged.rest.length) cards.push(groupCard('No group yet', arranged.rest, me, "Positions that aren't in any group."));
+    $('#grid').replaceChildren(...cards);
+    return placesOf(arranged, me);
+  }
+
+  // Sheets stamped before groups existed: one card per role.
   const mine = [];
   const cards = roles.map((role) => {
     // Slots for this role in number order; open-ended roles show filled slots only.
@@ -62,8 +138,5 @@ export function renderSheet(data, me) {
     );
   });
   $('#grid').replaceChildren(...cards);
-
-  $('#bench-panel').classList.toggle('hidden', !bench.length);
-  $('#bench').textContent = bench.join(', ');
   return mine;
 }
