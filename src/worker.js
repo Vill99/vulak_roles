@@ -90,6 +90,20 @@ async function currentAssignment(env) {
   return { roles, steps, submissions, assignment: assign(roles, steps, submissions) };
 }
 
+// What the sheet page shows, and what a stamp saves.
+async function currentSheet(env) {
+  const { roles, assignment } = await currentAssignment(env);
+  const slots = assignment.slots.map(({ roleId, n, tier, unlimited, player, mode, toon, bot, botProxy }) =>
+    ({ roleId, n, tier, unlimited, player, mode, toon, bot, botProxy }));
+  return {
+    roles: roles.map(({ id, name, min }) => ({ id, name, min })),
+    slots,
+    bench: assignment.bench,
+    summary: assignment.summary,
+    generatedAt: new Date().toISOString(),
+  };
+}
+
 // Validate the admin's priority list.
 function cleanSteps(steps, roles) {
   if (!Array.isArray(steps)) throw new HttpError(400, 'steps must be a list');
@@ -261,16 +275,44 @@ async function route(request, env, url, path) {
   }
 
   if (method === 'GET' && path === '/api/sheet') {
-    const { roles, assignment } = await currentAssignment(env);
-    const slots = assignment.slots.map(({ roleId, n, tier, unlimited, player, mode, toon, bot, botProxy }) =>
-      ({ roleId, n, tier, unlimited, player, mode, toon, bot, botProxy }));
+    return json(await currentSheet(env));
+  }
+
+  // ---------- sheet history ----------
+  if (method === 'GET' && path === '/api/stamps') {
+    const { results } = await env.DB.prepare('SELECT id, stamped_at, players FROM sheet_stamps ORDER BY id DESC').all();
+    const now = Date.now();
+    // Age comes from the server so a wrong clock on someone's PC doesn't matter.
     return json({
-      roles: roles.map(({ id, name, min }) => ({ id, name, min })),
-      slots,
-      bench: assignment.bench,
-      summary: assignment.summary,
-      generatedAt: new Date().toISOString(),
+      stamps: results.map((r) => ({
+        id: r.id, stampedAt: r.stamped_at, players: r.players,
+        ageSeconds: Math.max(0, Math.floor((now - Date.parse(r.stamped_at)) / 1000)),
+      })),
     });
+  }
+
+  const stampId = path.match(/^\/api\/stamps\/(\d+)$/)?.[1];
+  if (method === 'GET' && stampId) {
+    const row = await env.DB.prepare('SELECT * FROM sheet_stamps WHERE id = ?').bind(Number(stampId)).first();
+    if (!row) throw new HttpError(404, 'That stamped sheet does not exist');
+    return json({ id: row.id, stampedAt: row.stamped_at, sheet: JSON.parse(row.sheet) });
+  }
+
+  if (method === 'POST' && path === '/api/stamps') {
+    // lastId: the newest stamp the player was warned about (0 = none).
+    const lastId = (await readJson(request))?.lastId;
+    if (!Number.isInteger(lastId)) throw new HttpError(400, 'lastId must be a number');
+    const sheet = await currentSheet(env);
+    const players = sheet.slots.filter((s) => s.player).length;
+    if (!players) throw new HttpError(400, 'Nobody is on the sheet yet');
+    // One statement, so two people pressing the button together can't both get through.
+    const row = await env.DB.prepare(
+      `INSERT INTO sheet_stamps (stamped_at, players, sheet)
+       SELECT ?1, ?2, ?3 WHERE (SELECT COALESCE(MAX(id), 0) FROM sheet_stamps) = ?4
+       RETURNING id`
+    ).bind(sheet.generatedAt, players, JSON.stringify(sheet), lastId).first();
+    if (!row) throw new HttpError(409, 'Someone else just stamped the sheet.');
+    return json({ id: row.id });
   }
 
   if (method === 'DELETE' && path === '/api/submission') {

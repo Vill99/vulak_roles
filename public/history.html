@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vulak History</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%9A%94%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <nav class="nav"><a href="/">Sign up</a><a href="/sheet">Sheet</a><a href="/history" aria-current="page">History</a><a href="/admin">Admin</a></nav>
+    <h1><span>Vulak</span> History</h1>
+    <p>Sheets stamped at past engages, newest first.</p>
+  </header>
+
+  <main>
+    <section id="list-panel" class="panel">
+      <table>
+        <thead><tr><th>Stamped</th><th class="num">Players placed</th></tr></thead>
+        <tbody id="stamps"></tbody>
+      </table>
+    </section>
+
+    <div id="stamp-view" class="hidden">
+      <p><a href="#" class="small-link">&larr; All stamped sheets</a></p>
+      <section class="panel sheet-tools">
+        <h2 id="stamp-when" style="margin:0"></h2>
+        <div id="summary" class="needs-summary" style="margin:0"></div>
+      </section>
+      <div id="grid" class="sheet-grid"></div>
+      <section id="bench-panel" class="panel hidden" style="margin-top:16px">
+        <h2>Signed up, not placed</h2>
+        <p id="bench"></p>
+      </section>
+    </div>
+    <p id="status" class="msg" role="status"></p>
+  </main>
+
+  <script src="/history.js" type="module"></script>
+</body>
+</html>

@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="top">
-    <nav class="nav"><a href="/">Sign up</a><a href="/sheet" aria-current="page">Sheet</a><a href="/admin">Admin</a></nav>
+    <nav class="nav"><a href="/">Sign up</a><a href="/sheet" aria-current="page">Sheet</a><a href="/history">History</a><a href="/admin">Admin</a></nav>
     <h1><span>Vulak</span> Sheet</h1>
     <p>Who is filling each role right now. This changes as people sign up, so refresh before the engage.</p>
   </header>
@@ -20,8 +20,11 @@
       <div class="row-flex">
         <span id="updated" class="muted" style="font-size:13px"></span>
         <button id="refresh" type="button">Refresh</button>
+        <button id="stamp" type="button" class="primary">Stamp sheet</button>
+        <a href="/history" class="small-link">History</a>
       </div>
     </section>
+    <p id="stamp-msg" class="msg" role="status"></p>
     <p id="mine" class="msg"></p>
 
     <div id="grid" class="sheet-grid"></div>
@@ -31,6 +34,17 @@
       <p class="hint">These players' roles are already full. They'll move in if a spot opens up.</p>
       <p id="bench"></p>
     </section>
+
+    <dialog id="stamp-dialog" class="panel" aria-labelledby="stamp-title">
+      <h2 id="stamp-title">Are you sure? Do this once per Vulak!</h2>
+      <p id="stamp-warning" class="stamp-warning"></p>
+      <p class="hint">This saves who is in every position right now to the history.</p>
+      <p id="stamp-error" class="msg error"></p>
+      <div class="row-flex" style="justify-content:flex-end">
+        <button id="stamp-no" type="button" autofocus>Cancel</button>
+        <button id="stamp-yes" type="button" class="primary">Stamp it</button>
+      </div>
+    </dialog>
   </main>
 
   <script src="/sheet.js" type="module"></script>
