@@ -236,3 +236,4 @@ tr.empty-slot td:nth-child(2) { color: var(--bad); }
 .who-toon { color: var(--me); }
 .who-bot { color: var(--bot); }
 .sheet-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+input:disabled { opacity: .35; cursor: not-allowed; }
