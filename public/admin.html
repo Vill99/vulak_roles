@@ -127,10 +127,29 @@
         </section>
       </div>
 
-      <section class="panel" data-tab="groups">
-        <h2>Group Editor</h2>
-        <p class="hint">Not built yet. This is where raid groups will be arranged.</p>
-      </section>
+      <div class="stack" data-tab="groups">
+        <section class="panel">
+          <h2>Group Editor</h2>
+          <p class="hint">Drag positions between groups. The order in each box is the order they get CoTH'd. Press ⋯ to add a tag or mark someone "Do not CoTH". Nothing changes on the sheet until you save.</p>
+          <div id="group-editor"></div>
+          <div class="row-flex" style="margin-top:10px">
+            <span style="flex:1"></span>
+            <button id="discard-groups" type="button">Discard changes</button>
+            <button id="save-groups" type="button" class="primary">Save groups</button>
+          </div>
+          <p id="groups-msg" class="msg"></p>
+        </section>
+        <section class="panel">
+          <h2>Group templates</h2>
+          <p class="hint">Saved group layouts. Use puts one on the sheet straight away. Update overwrites a template with the groups shown above.</p>
+          <ol id="group-templates" class="list" aria-label="Group templates"></ol>
+          <form id="group-template-form" class="row-flex" style="margin-top:10px">
+            <input id="group-template-name" type="text" maxlength="60" placeholder="Template name" aria-label="Template name" style="flex:1;max-width:360px">
+            <button class="primary">Save groups above as a template</button>
+          </form>
+          <p id="group-templates-msg" class="msg"></p>
+        </section>
+      </div>
     </div>
   </main>
 

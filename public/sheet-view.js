@@ -28,6 +28,15 @@ function who(s) {
   return el('span', { className: 'who-toon', textContent: s.toon || '?' });
 }
 
+// Returns a function naming a place: "Cleric 5", or just "OOS Bard" when there is only one.
+// The two Pillar Mages count as Mage 1 and 2, so the first Generic Mage is Mage 3.
+export function labeller(roles, slots) {
+  const names = new Map(roles.map((r) => [r.id, r.name]));
+  const many = new Set(slots.filter((s) => s.n > 1).map((s) => s.roleId));
+  return ({ roleId, n }) =>
+    roleId === 'generic-mage' ? `Mage ${n + 2}` : names.get(roleId) + (many.has(roleId) || n > 1 ? ` ${n}` : '');
+}
+
 // Matches a sheet's slots to its groups. Returns {groups: [{name, rows}], rest}, where a row is
 // {label, slot, tag, coth, order}. `order` is the place in that group's summoning order, null for
 // those who start the group or must not be summoned. `rest` holds slots that no group has a place
@@ -36,15 +45,14 @@ export function arrange({ roles, slots, groups }) {
   const roleById = new Map(roles.map((r) => [r.id, r]));
   const key = (s) => `${s.roleId}#${s.n}`;
   const slotByKey = new Map(slots.map((s) => [key(s), s]));
-  const many = (id) => slots.filter((s) => s.roleId === id).length > 1;
-  const name = (s) => roleById.get(s.roleId).name + (many(s.roleId) ? ` ${s.n}` : '');
+  const name = labeller(roles, slots);
   const used = new Set();
   const out = groups.map((g) => {
     let order = 0;
     const rows = g.places.filter((p) => roleById.has(p.roleId)).map((p) => {
       used.add(key(p));
       return {
-        label: p.label || name(p),
+        label: name(p),
         slot: slotByKey.get(key(p)) || { roleId: p.roleId, n: p.n, player: null },
         tag: p.tag || null,
         coth: p.coth || null,

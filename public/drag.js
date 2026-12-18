@@ -1,8 +1,13 @@
 // Drag rows to reorder them, within one list or between several (mouse, touch, pen).
-// Rows need class "role" and a .grip button. The grip also takes the arrow keys.
+// Rows need class "role" and a .grip button. The grip also takes the arrow keys: up and down
+// within a list, left and right to the list before or after.
 //
 // onDrop(from, to): each is {list, index}; `to.index` is the position after removal.
 // The caller updates its data and renders again.
+
+export function grip(title) {
+  return Object.assign(document.createElement('button'), { type: 'button', className: 'grip', textContent: '⋮⋮', title, ariaLabel: title });
+}
 
 export function sortable(lists, onDrop) {
   const rowsOf = (list) => [...list.children].filter((c) => c.classList.contains('role'));
@@ -90,16 +95,19 @@ export function sortable(lists, onDrop) {
   }
 
   function key(e) {
-    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
-    if (!step || !e.target.closest('.grip')) return;
+    const step = { ArrowUp: -1, ArrowDown: 1 }[e.key] || 0;
+    const side = { ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0;
+    if ((!step && !side) || !e.target.closest('.grip')) return;
     e.preventDefault();
     const list = e.currentTarget;
-    const rows = rowsOf(list);
-    const index = rows.indexOf(e.target.closest('.role'));
-    const to = index + step;
-    if (to < 0 || to >= rows.length) return;
-    onDrop({ list, index }, { list, index: to });
-    rowsOf(list)[to]?.querySelector('.grip')?.focus();
+    const target = lists[lists.indexOf(list) + side];
+    if (!target) return;
+    const index = rowsOf(list).indexOf(e.target.closest('.role'));
+    const to = side ? Math.min(index, rowsOf(target).length) : index + step;
+    if (to < 0 || (!side && to >= rowsOf(list).length)) return;
+    onDrop({ list, index }, { list: target, index: to });
+    const rows = rowsOf(target);
+    rows[Math.min(to, rows.length - 1)]?.querySelector('.grip')?.focus();
   }
 
   for (const l of lists) {

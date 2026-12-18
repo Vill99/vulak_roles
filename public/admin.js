@@ -1,10 +1,11 @@
 // Admin panel: one tab each for the roster, sign-ups, submissions, priority order, roles and templates.
 
-import { sortable } from './drag.js';
+import { grip, sortable } from './drag.js';
+import { groupEditor } from './group-editor.js';
 
 const $ = (sel) => document.querySelector(sel);
 let password = sessionStorage.getItem('vulak-admin') || '';
-let state = { roles: [], submissions: [], steps: [], templates: [] };
+let state = { roles: [], submissions: [], steps: [], templates: [], groups: [], groupTemplates: [] };
 let draftRoles = [];  // editable copy of roles
 let rolesDirty = false;
 
@@ -65,6 +66,7 @@ function showTab() {
     else a.removeAttribute('aria-current');
   }
   for (const s of document.querySelectorAll('#app [data-tab]')) s.classList.toggle('hidden', '#/' + s.dataset.tab !== open.hash);
+  document.body.classList.toggle('wide', open.hash === '#/groups'); // the group boxes need the room
 }
 
 function markTab(hash, dirty) {
@@ -273,10 +275,6 @@ function stepEditor(root, onChange) {
   };
 }
 
-function grip(title) {
-  return el('button', { type: 'button', className: 'grip', textContent: '⋮⋮', title, ariaLabel: title });
-}
-
 // ---------- priority order ----------
 let stepsDirty = false;
 const priorityEditor = stepEditor($('#priority-editor'), () => setStepsDirty(true));
@@ -305,9 +303,86 @@ async function saveSteps() {
   }
 }
 
-// ---------- templates ----------
+// ---------- template lists (priority orders and groups) ----------
+// A saved list with star, rename, delete, use and drag to sort.
+//   path       API path after /api/admin
+//   field      where the list is in `state`
+//   detail(t)  small text under the name
+//   question() what to ask before Use, or null when nothing would be lost
+//   onUse()    called just before the live version is replaced
+//   usedText   what to say afterwards, after the template's name
+//   buttons(t, btn, change)  extra buttons
+function templateList({ list, msgId, path, field, detail, question, onUse, usedText, buttons, onDelete = () => {} }) {
+  let renaming = null; // id of the template being renamed
+
+  // Run one change, then reload everything.
+  async function change(sub, opts, done) {
+    try {
+      const res = await api('/api/admin' + path + sub, opts);
+      renaming = null;
+      await load();
+      msg(msgId, done ? done(res) : '', 'ok');
+    } catch (e) {
+      msg(msgId, e.message, 'error');
+    }
+  }
+  const put = (sub, body, done) => change(sub, { method: 'PUT', body: JSON.stringify(body) }, done);
+
+  function row(t) {
+    const btn = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
+
+    if (renaming === t.id) {
+      const input = el('input', { type: 'text', value: t.name, maxLength: 60, ariaLabel: 'New name', style: 'flex:1' });
+      const save = () => put('/' + t.id, { name: input.value }, () => 'Renamed.');
+      const stop = () => { renaming = null; render(); };
+      input.onkeydown = (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') stop(); };
+      return el('li', { className: 'role' }, input, btn('Save name', save, { className: 'primary' }), btn('Cancel', stop));
+    }
+
+    const use = (e) => {
+      const apply = () => {
+        onUse();
+        return change(`/${t.id}/use`, { method: 'POST' }, ({ skipped }) =>
+          `"${t.name}" ${usedText}` + (skipped ? ` Skipped ${skipped} from removed roles.` : ''));
+      };
+      const ask = question();
+      return ask ? armed(e.currentTarget, ask, apply) : apply();
+    };
+    return el('li', { className: 'role' },
+      grip('Drag to sort, or use the arrow keys'),
+      btn(t.starred ? '★' : '☆', () => put('/' + t.id, { starred: !t.starred }),
+        { className: 'icon star' + (t.starred ? ' on' : ''), title: t.starred ? 'Remove star' : 'Star', ariaLabel: `Star ${t.name}`, ariaPressed: String(t.starred) }),
+      el('span', { className: 'name' }, t.name, el('small', { textContent: detail(t) })),
+      el('span', { className: 'acts' },
+        t.active ? el('span', { className: 'pill in-use', textContent: 'In use' }) : btn('Use', use, { className: 'primary' }),
+        ...buttons(t, btn, put),
+        btn('Rename', () => { renaming = t.id; render(); list.querySelector('input').select(); }),
+        btn('Delete', (e) => armed(e.currentTarget, 'Confirm delete', () =>
+          change('/' + t.id, { method: 'DELETE' }, () => { onDelete(t); return `Deleted "${t.name}".`; })), { className: 'danger' }),
+      ),
+    );
+  }
+
+  function render() {
+    list.replaceChildren(...state[field].map(row));
+    if (!state[field].length) list.append(el('li', { className: 'empty', textContent: 'No templates yet. Save one below.' }));
+  }
+
+  sortable([list], (from, to) => {
+    if (from.index !== to.index) {
+      const [t] = state[field].splice(from.index, 1);
+      state[field].splice(to.index, 0, t);
+      put('/order', { ids: state[field].map((x) => x.id) });
+    }
+    render();
+  });
+
+  // Called after every load; leaves a rename in progress alone.
+  return { refresh: () => { if (renaming === null) render(); } };
+}
+
+// ---------- priority templates ----------
 let editing = null;        // id of the template in the editor; null = a new one
-let renaming = null;       // id of the template being renamed in the list
 let templateDirty = false;
 const templateEditor = stepEditor($('#template-editor'), () => setTemplateDirty(true));
 
@@ -348,81 +423,76 @@ async function saveTemplate() {
   }
 }
 
-// Run one change to the saved list, then reload it.
-async function changeTemplates(path, opts, done) {
+const priorityTemplates = templateList({
+  list: $('#templates'), msgId: '#templates-msg', path: '/templates', field: 'templates',
+  detail: (t) => {
+    const count = (tier) => t.steps.filter((s) => s.tier === tier).length;
+    return `${count('critical')} critical, ${count('extra')} beyond the minimum`;
+  },
+  question: () => (stepsDirty ? 'Discard unsaved priority edits?' : state.templates.some((x) => x.active) ? null : "Live order isn't saved. Replace it?"),
+  onUse: () => { stepsDirty = false; },
+  usedText: 'is now the live priority order.',
+  buttons: (t, btn) => {
+    const edit = () => {
+      openTemplate(t.id);
+      $('#template-panel').scrollIntoView({ behavior: 'smooth' });
+    };
+    return [btn('Edit', (e) => (templateDirty ? armed(e.currentTarget, 'Discard unsaved template?', edit) : edit()))];
+  },
+  onDelete: (t) => { if (editing === t.id) openTemplate(null); },
+});
+
+// ---------- group editor ----------
+let groupsDirty = false;
+const groupBoxes = groupEditor($('#group-editor'), {
+  onChange: () => setGroupsDirty(true),
+  removeBox: (btn, remove) => armed(btn, 'Remove this group?', remove),
+});
+
+function setGroupsDirty(v) {
+  groupsDirty = v;
+  markTab('#/groups', v);
+  $('#save-groups').disabled = !v;
+  $('#discard-groups').disabled = !v;
+  if (v) msg('#groups-msg', 'Unsaved changes', 'muted');
+}
+
+function resetGroups() {
+  groupBoxes.set(state.groups, state.roles, state.assignment.slots);
+  setGroupsDirty(false);
+}
+
+async function saveGroups() {
   try {
-    const res = await api('/api/admin/templates' + path, opts);
-    renaming = null;
+    await api('/api/admin/groups', { method: 'PUT', body: JSON.stringify({ groups: groupBoxes.get() }) });
+    groupsDirty = false;
     await load();
-    msg('#templates-msg', done ? done(res) : '', 'ok');
+    msg('#groups-msg', 'Saved. The sheet now uses these groups.', 'ok');
   } catch (e) {
-    msg('#templates-msg', e.message, 'error');
+    msg('#groups-msg', e.message, 'error');
   }
 }
 
-function useTemplate(t, btn) {
-  const apply = () => {
-    stepsDirty = false; // the live order is about to replace whatever was being edited
-    return changeTemplates(`/${t.id}/use`, { method: 'POST' }, ({ skipped }) =>
-      `"${t.name}" is now the live priority order.` + (skipped ? ` Skipped ${skipped} step${skipped === 1 ? '' : 's'} for removed roles.` : ''));
-  };
-  // Ask first only when something would be lost.
-  if (stepsDirty) return armed(btn, 'Discard unsaved priority edits?', apply);
-  if (!state.templates.some((x) => x.active)) return armed(btn, 'Live order isn\'t saved. Replace it?', apply);
-  return apply();
-}
-
-function templateRow(t) {
-  const btn = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
-
-  if (renaming === t.id) {
-    const input = el('input', { type: 'text', value: t.name, maxLength: 60, ariaLabel: 'New name', style: 'flex:1' });
-    const save = () => changeTemplates('/' + t.id, { method: 'PUT', body: JSON.stringify({ name: input.value }) }, () => 'Renamed.');
-    const stop = () => { renaming = null; renderTemplates(); };
-    input.onkeydown = (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') stop(); };
-    return el('li', { className: 'role' }, input, btn('Save name', save, { className: 'primary' }), btn('Cancel', stop));
+async function saveGroupTemplate() {
+  const name = $('#group-template-name').value.trim();
+  try {
+    await api('/api/admin/group-templates', { method: 'POST', body: JSON.stringify({ name, layout: groupBoxes.get() }) });
+    $('#group-template-name').value = '';
+    await load();
+    msg('#group-templates-msg', `Saved "${name}".`, 'ok');
+  } catch (e) {
+    msg('#group-templates-msg', e.message, 'error');
   }
-
-  const count = (tier) => t.steps.filter((s) => s.tier === tier).length;
-  const name = el('span', { className: 'name' }, t.name, el('small', { textContent: `${count('critical')} critical, ${count('extra')} beyond the minimum` }));
-  const star = btn(t.starred ? '★' : '☆',
-    () => changeTemplates('/' + t.id, { method: 'PUT', body: JSON.stringify({ starred: !t.starred }) }),
-    { className: 'icon star' + (t.starred ? ' on' : ''), title: t.starred ? 'Remove star' : 'Star', ariaLabel: `Star ${t.name}`, ariaPressed: String(t.starred) });
-  const use = t.active
-    ? el('span', { className: 'pill in-use', textContent: 'In use' })
-    : btn('Use', (e) => useTemplate(t, e.currentTarget), { className: 'primary' });
-  const edit = () => {
-    openTemplate(t.id);
-    $('#template-panel').scrollIntoView({ behavior: 'smooth' });
-  };
-  return el('li', { className: 'role' },
-    grip('Drag to sort, or use the arrow keys'), star, name,
-    el('span', { className: 'acts' },
-      use,
-      btn('Edit', (e) => (templateDirty ? armed(e.currentTarget, 'Discard unsaved template?', edit) : edit())),
-      btn('Rename', () => { renaming = t.id; renderTemplates(); $('#templates input').select(); }),
-      btn('Delete', (e) => armed(e.currentTarget, 'Confirm delete', () =>
-        changeTemplates('/' + t.id, { method: 'DELETE' }, () => {
-          if (editing === t.id) openTemplate(null);
-          return `Deleted "${t.name}".`;
-        })), { className: 'danger' }),
-    ),
-  );
 }
 
-function renderTemplates() {
-  const list = $('#templates');
-  list.replaceChildren(...state.templates.map(templateRow));
-  if (!state.templates.length) list.append(el('li', { className: 'empty', textContent: 'No templates yet. Save one below.' }));
-}
-
-sortable([$('#templates')], (from, to) => {
-  if (from.index !== to.index) {
-    const [t] = state.templates.splice(from.index, 1);
-    state.templates.splice(to.index, 0, t);
-    changeTemplates('/order', { method: 'PUT', body: JSON.stringify({ ids: state.templates.map((x) => x.id) }) });
-  }
-  renderTemplates();
+const groupTemplates = templateList({
+  list: $('#group-templates'), msgId: '#group-templates-msg', path: '/group-templates', field: 'groupTemplates',
+  detail: (t) => `${t.layout.length} group${t.layout.length === 1 ? '' : 's'}, ${t.layout.reduce((n, g) => n + g.places.length, 0)} positions`,
+  question: () => (groupsDirty ? 'Discard unsaved group edits?' : state.groupTemplates.some((x) => x.active) ? null : "Live groups aren't saved. Replace them?"),
+  onUse: () => { groupsDirty = false; },
+  usedText: 'is now live on the sheet.',
+  buttons: (t, btn, put) => [btn('Update', (e) => armed(e.currentTarget, 'Overwrite with the groups above?', () =>
+    put('/' + t.id, { layout: groupBoxes.get() }, () => `Updated "${t.name}".`)))],
 });
 
 // ---------- submissions ----------
@@ -473,7 +543,9 @@ async function load() {
   if (!rolesDirty) resetDraft();
   if (!stepsDirty) resetSteps();
   if (!templateDirty && editing === null) { templateEditor.set(state.steps); setTemplateDirty(false); }
-  if (renaming === null) renderTemplates();
+  if (!groupsDirty) resetGroups();
+  priorityTemplates.refresh();
+  groupTemplates.refresh();
   renderRoster();
   renderCoverage();
   renderSubs();
@@ -501,6 +573,9 @@ $('#discard-roles').onclick = () => { resetDraft(); msg('#roles-msg', ''); };
 $('#download').onclick = download;
 $('#save-steps').onclick = saveSteps;
 $('#discard-steps').onclick = () => { resetSteps(); msg('#steps-msg', ''); };
+$('#save-groups').onclick = saveGroups;
+$('#discard-groups').onclick = () => { resetGroups(); msg('#groups-msg', ''); };
+$('#group-template-form').onsubmit = (e) => { e.preventDefault(); saveGroupTemplate(); };
 $('#template-name').oninput = () => setTemplateDirty(true);
 $('#template-save').onclick = saveTemplate;
 $('#template-cancel').onclick = () => openTemplate(null);
