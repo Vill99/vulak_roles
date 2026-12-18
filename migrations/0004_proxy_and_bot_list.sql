@@ -2,7 +2,7 @@
 ALTER TABLE submissions ADD COLUMN proxy INTEGER NOT NULL DEFAULT 0;
 
 -- Bot list from Josh, 2026-12-18. One name per line; "(proxy)" marks a proxy bot.
--- Wizard bots are listed under Generic Mage.
+-- Wizard bots start under Generic Mage; 0005 moves them to the new Wizard role.
 UPDATE roles SET bots = 'Robox
 Lobox
 Wilma
