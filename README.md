@@ -5,6 +5,17 @@ Role signup for the Vulak raid. Players rank the roles they're willing to play (
 - `/` is the player signup page.
 - `/admin` is the admin panel (password protected).
 
+## How slotting works
+
+The admin panel holds a **priority order**: critical steps (e.g. "Brotheb up to 1", "Cleric up to 10"), then every role topped up to its minimum, then extra steps beyond the minimum (e.g. "Cleric up to 13", "DPS, no limit"). That turns into an ordered list of slots: 1st Brotheb, 1st DA Monk, 2nd DA Monk, and so on.
+
+On every request the Worker (`src/assign.js`) fills those slots in order. If a slot can only be filled by moving someone who is already placed, it moves them, but it never leaves an earlier slot empty to fill a later one. Then it swaps pairs of players when that gets both of them higher-ranked choices. With ~60 players this takes a couple of milliseconds.
+
+- The signup page shows progress per tier and the next unfilled slots ("Most needed right now").
+- The admin panel shows the full roster, who isn't placed, and lets you edit the priority order.
+
+Bots are treated as unlimited for now (apart from Brotheb and Policoth, which are single characters).
+
 It runs as one Cloudflare Worker that serves the pages and a small API, with a D1 database for roles and submissions. Everything fits in Cloudflare's free plan.
 
 ## Deploy to vulak.gbros.us
@@ -24,7 +35,7 @@ npx wrangler d1 create vulak-roles     # prints a database_id
 
 `wrangler.jsonc` routes the Worker to `vulak.gbros.us` as a custom domain, so Cloudflare creates the DNS record and certificate for you on the first deploy. To try it first on a `*.workers.dev` address, remove the `routes` block.
 
-After that, `npm run deploy` applies any new migrations and redeploys.
+After that, `npm run deploy` applies any new migrations and redeploys. Run it after pulling changes that add files to `migrations/`.
 
 ### Deploying from GitHub instead
 
@@ -37,6 +48,7 @@ npm install
 cp .dev.vars.example .dev.vars         # local admin password is "changeme"
 npm run db:migrate:local
 npm run dev                            # http://localhost:8787
+npm test                               # slotting unit tests
 ```
 
 ## Data
@@ -62,9 +74,11 @@ Each submission is stored as:
 | Method | Path | Who | What |
 | --- | --- | --- | --- |
 | GET | `/api/roles` | anyone | Current roles |
+| GET | `/api/needs` | anyone | Tier progress and the next unfilled slots |
 | GET | `/api/submission?player=NAME` | anyone | One player's submission |
 | POST | `/api/submit` | anyone | `{player, roles:[{roleId, modes}]}` in preference order |
-| GET | `/api/admin/state` | admin | All roles and submissions |
+| GET | `/api/admin/state` | admin | Roles, priority steps, submissions and the current assignment |
+| PUT | `/api/admin/priorities` | admin | Replace the priority order `{steps:[{tier, roleId, target}]}` (`target` null = no limit) |
 | PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, min, modes}]}` |
 | DELETE | `/api/admin/submissions` | admin | Clear every submission |
 | DELETE | `/api/admin/submissions/NAME` | admin | Clear one player |
