@@ -87,7 +87,14 @@ function setDirty(v) {
 }
 
 function botsInput(r) {
-  const input = el('input', { type: 'text', value: (r.bots || []).join(', '), placeholder: 'no limit' });
+  // Roles that can't be played as a bot get a disabled box.
+  const allowed = r.modes.includes('bot');
+  const input = el('input', {
+    type: 'text',
+    value: allowed ? (r.bots || []).join(', ') : '',
+    placeholder: allowed ? 'no limit' : '',
+    disabled: !allowed,
+  });
   input.setAttribute('aria-label', `${r.name} bot names`);
   input.addEventListener('input', () => {
     r.bots = input.value.split(',').map((b) => b.trim()).filter(Boolean);
@@ -111,6 +118,7 @@ function renderRoles() {
       cb.addEventListener('change', () => {
         r.modes = cb.checked ? [...new Set([...r.modes, mode])] : r.modes.filter((m) => m !== mode);
         setDirty(true);
+        if (mode === 'bot') renderRoles(); // enable or disable the bot names box
       });
       return cb;
     };
