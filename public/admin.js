@@ -1,8 +1,10 @@
-// Admin panel: coverage summary, role editor, submission management.
+// Admin panel: one tab each for the roster, sign-ups, submissions, priority order, roles and templates.
+
+import { sortable } from './drag.js';
 
 const $ = (sel) => document.querySelector(sel);
 let password = sessionStorage.getItem('vulak-admin') || '';
-let state = { roles: [], submissions: [] };
+let state = { roles: [], submissions: [], steps: [], templates: [] };
 let draftRoles = [];  // editable copy of roles
 let rolesDirty = false;
 
@@ -52,6 +54,23 @@ function armed(btn, label, action) {
   btn._t = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = original; }, 4000);
 }
 
+// ---------- tabs ----------
+// The open tab lives in the address (#/priority), so it can be linked and survives a reload.
+// Unsaved edits stay put when switching tabs; the tab gets a dot as a reminder.
+function showTab() {
+  const tabs = [...document.querySelectorAll('#tabs a')];
+  const open = tabs.find((a) => a.hash === location.hash) || tabs[0];
+  for (const a of tabs) {
+    if (a === open) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  for (const s of document.querySelectorAll('#app [data-tab]')) s.classList.toggle('hidden', '#/' + s.dataset.tab !== open.hash);
+}
+
+function markTab(hash, dirty) {
+  document.querySelector(`#tabs a[href="${hash}"]`).classList.toggle('unsaved', dirty);
+}
+
 // ---------- coverage ----------
 function renderCoverage() {
   const tbody = $('#coverage');
@@ -81,6 +100,7 @@ function renderCoverage() {
 // ---------- role editor ----------
 function setDirty(v) {
   rolesDirty = v;
+  markTab('#/roles', v);
   $('#save-roles').disabled = !v;
   $('#discard-roles').disabled = !v;
   if (v) msg('#roles-msg', 'Unsaved changes', 'muted');
@@ -188,71 +208,95 @@ function renderRoster() {
   $('#bench').textContent = bench.length ? `Not placed (${bench.length}): ${bench.join(', ')}` : '';
 }
 
-// ---------- priority editor ----------
-let draftSteps = [];
+// ---------- step editor (priority order and templates) ----------
+const STEP_LISTS = [['critical', "Critical, can't engage without these"], ['extra', 'Beyond the minimum']];
+
+// Builds an editor for a list of priority steps inside `root`.
+function stepEditor(root, onChange) {
+  const steps = { critical: [], extra: [] };
+  const lists = {};
+  for (const [tier, title] of STEP_LISTS) {
+    if (tier === 'extra') root.append(el('h3', { className: 'sub', textContent: 'Then every role up to its minimum' }));
+    lists[tier] = el('ol', { className: 'list steps', ariaLabel: title });
+    const add = el('button', { type: 'button', textContent: '+ Add step', style: 'margin-top:6px' });
+    add.onclick = () => {
+      steps[tier].push({ tier, roleId: state.roles[0]?.id, target: 1 });
+      changed();
+      lists[tier].querySelector('.role:last-child select').focus();
+    };
+    root.append(el('h3', { className: 'sub', textContent: title }), lists[tier], add);
+  }
+
+  function changed() { render(); onChange(); }
+
+  function row(tier, st, i) {
+    const select = el('select', { ariaLabel: `Step ${i + 1} role` });
+    for (const r of state.roles) select.append(el('option', { value: r.id, textContent: r.name, selected: r.id === st.roleId }));
+    if (!state.roles.some((r) => r.id === st.roleId)) select.prepend(el('option', { value: st.roleId, textContent: `(removed: ${st.roleId})`, selected: true }));
+    select.onchange = () => { st.roleId = select.value; onChange(); };
+    const target = el('input', { type: 'number', min: 1, max: 999, value: st.target ?? '', placeholder: 'no limit', ariaLabel: `Step ${i + 1} up to` });
+    target.oninput = () => { st.target = target.value === '' ? null : Number(target.value); onChange(); };
+    const del = el('button', { type: 'button', className: 'icon danger', textContent: '×', title: 'Remove step', ariaLabel: `Remove step ${i + 1}` });
+    del.onclick = () => { steps[tier].splice(i, 1); changed(); };
+    return el('li', { className: 'role' },
+      grip('Drag to reorder, or use the arrow keys'),
+      el('span', { className: 'rank', textContent: i + 1 }),
+      select,
+      el('label', { className: 'up-to' }, 'up to ', target),
+      el('span', { style: 'flex:1' }),
+      del,
+    );
+  }
+
+  function render() {
+    for (const [tier] of STEP_LISTS) {
+      lists[tier].replaceChildren(...steps[tier].map((st, i) => row(tier, st, i)));
+      if (!steps[tier].length) lists[tier].append(el('li', { className: 'empty', textContent: 'No steps. Add one, or drag one here.' }));
+    }
+  }
+
+  const tierOf = (list) => (list === lists.critical ? 'critical' : 'extra');
+  sortable([lists.critical, lists.extra], (from, to) => {
+    if (from.list === to.list && from.index === to.index) { render(); return; }
+    const [st] = steps[tierOf(from.list)].splice(from.index, 1);
+    st.tier = tierOf(to.list);
+    steps[st.tier].splice(to.index, 0, st);
+    changed();
+  });
+
+  return {
+    get: () => [...steps.critical, ...steps.extra],
+    set(list) {
+      for (const [tier] of STEP_LISTS) steps[tier] = structuredClone(list.filter((s) => s.tier === tier));
+      render();
+    },
+  };
+}
+
+function grip(title) {
+  return el('button', { type: 'button', className: 'grip', textContent: '⋮⋮', title, ariaLabel: title });
+}
+
+// ---------- priority order ----------
 let stepsDirty = false;
+const priorityEditor = stepEditor($('#priority-editor'), () => setStepsDirty(true));
 
 function setStepsDirty(v) {
   stepsDirty = v;
+  markTab('#/priority', v);
   $('#save-steps').disabled = !v;
   $('#discard-steps').disabled = !v;
   if (v) msg('#steps-msg', 'Unsaved changes', 'muted');
 }
 
 function resetSteps() {
-  draftSteps = structuredClone(state.steps);
+  priorityEditor.set(state.steps);
   setStepsDirty(false);
-  renderSteps();
-}
-
-function renderSteps() {
-  for (const tier of ['critical', 'extra']) {
-    const tbody = $('#steps-' + tier);
-    tbody.replaceChildren();
-    const list = draftSteps.filter((s) => s.tier === tier);
-    list.forEach((st, i) => {
-      const select = el('select', {});
-      for (const r of state.roles) select.append(el('option', { value: r.id, textContent: r.name, selected: r.id === st.roleId }));
-      if (!state.roles.some((r) => r.id === st.roleId)) select.prepend(el('option', { value: st.roleId, textContent: `(removed: ${st.roleId})`, selected: true }));
-      select.onchange = () => { st.roleId = select.value; setStepsDirty(true); };
-      const target = el('input', { type: 'number', min: 1, max: 999, value: st.target ?? '', placeholder: 'no limit' });
-      target.oninput = () => { st.target = target.value === '' ? null : Number(target.value); setStepsDirty(true); };
-      const swap = (j) => {
-        const a = draftSteps.indexOf(list[i]), b = draftSteps.indexOf(list[j]);
-        [draftSteps[a], draftSteps[b]] = [draftSteps[b], draftSteps[a]];
-        setStepsDirty(true); renderSteps();
-      };
-      const up = el('button', { type: 'button', className: 'icon', textContent: '↑', title: 'Move up', disabled: i === 0 });
-      up.onclick = () => swap(i - 1);
-      const down = el('button', { type: 'button', className: 'icon', textContent: '↓', title: 'Move down', disabled: i === list.length - 1 });
-      down.onclick = () => swap(i + 1);
-      const del = el('button', { type: 'button', className: 'icon danger', textContent: '×', title: 'Remove step' });
-      del.onclick = () => { draftSteps.splice(draftSteps.indexOf(st), 1); setStepsDirty(true); renderSteps(); };
-      tbody.append(el('tr', {},
-        el('td', { textContent: i + 1, className: 'muted', style: 'width:28px' }),
-        el('td', {}, select),
-        el('td', {}, el('span', { className: 'muted', textContent: 'up to ' }), target),
-        el('td', { style: 'text-align:right' }, up, down, del),
-      ));
-    });
-  }
-}
-
-function addStep(tier) {
-  const step = { tier, roleId: state.roles[0]?.id, target: 1 };
-  if (tier === 'critical') {
-    // Keep critical steps ahead of extra ones.
-    const firstExtra = draftSteps.findIndex((s) => s.tier === 'extra');
-    draftSteps.splice(firstExtra === -1 ? draftSteps.length : firstExtra, 0, step);
-  } else draftSteps.push(step);
-  setStepsDirty(true);
-  renderSteps();
 }
 
 async function saveSteps() {
   try {
-    const ordered = [...draftSteps.filter((s) => s.tier === 'critical'), ...draftSteps.filter((s) => s.tier === 'extra')];
-    await api('/api/admin/priorities', { method: 'PUT', body: JSON.stringify({ steps: ordered }) });
+    await api('/api/admin/priorities', { method: 'PUT', body: JSON.stringify({ steps: priorityEditor.get() }) });
     stepsDirty = false;
     await load();
     msg('#steps-msg', 'Saved. The roster and "most needed" list now use this order.', 'ok');
@@ -260,6 +304,126 @@ async function saveSteps() {
     msg('#steps-msg', e.message, 'error');
   }
 }
+
+// ---------- templates ----------
+let editing = null;        // id of the template in the editor; null = a new one
+let renaming = null;       // id of the template being renamed in the list
+let templateDirty = false;
+const templateEditor = stepEditor($('#template-editor'), () => setTemplateDirty(true));
+
+function setTemplateDirty(v) {
+  templateDirty = v;
+  markTab('#/templates', v);
+  $('#template-save').disabled = !v;
+  $('#template-cancel').disabled = !v && editing === null;
+  if (v) msg('#template-msg', 'Unsaved changes', 'muted');
+}
+
+// Fill the editor from a template, or start a new one from the live order.
+function openTemplate(id) {
+  const t = state.templates.find((x) => x.id === id);
+  editing = t ? t.id : null;
+  $('#template-title').textContent = t ? `Edit "${t.name}"` : 'New template';
+  $('#template-name').value = t ? t.name : '';
+  $('#template-save').textContent = t ? 'Save changes' : 'Save template';
+  $('#template-cancel').textContent = t ? 'Stop editing' : 'Discard changes';
+  templateEditor.set(t ? t.steps : state.steps);
+  setTemplateDirty(false);
+  msg('#template-msg', '');
+}
+
+async function saveTemplate() {
+  const body = JSON.stringify({ name: $('#template-name').value, steps: templateEditor.get() });
+  try {
+    if (editing === null) await api('/api/admin/templates', { method: 'POST', body });
+    else await api('/api/admin/templates/' + editing, { method: 'PUT', body });
+    const saved = $('#template-name').value.trim();
+    templateDirty = false;
+    editing = null;
+    await load();
+    openTemplate(null);
+    msg('#template-msg', `Saved "${saved}".`, 'ok');
+  } catch (e) {
+    msg('#template-msg', e.message, 'error');
+  }
+}
+
+// Run one change to the saved list, then reload it.
+async function changeTemplates(path, opts, done) {
+  try {
+    const res = await api('/api/admin/templates' + path, opts);
+    renaming = null;
+    await load();
+    msg('#templates-msg', done ? done(res) : '', 'ok');
+  } catch (e) {
+    msg('#templates-msg', e.message, 'error');
+  }
+}
+
+function useTemplate(t, btn) {
+  const apply = () => {
+    stepsDirty = false; // the live order is about to replace whatever was being edited
+    return changeTemplates(`/${t.id}/use`, { method: 'POST' }, ({ skipped }) =>
+      `"${t.name}" is now the live priority order.` + (skipped ? ` Skipped ${skipped} step${skipped === 1 ? '' : 's'} for removed roles.` : ''));
+  };
+  // Ask first only when something would be lost.
+  if (stepsDirty) return armed(btn, 'Discard unsaved priority edits?', apply);
+  if (!state.templates.some((x) => x.active)) return armed(btn, 'Live order isn\'t saved. Replace it?', apply);
+  return apply();
+}
+
+function templateRow(t) {
+  const btn = (textContent, onclick, props = {}) => el('button', { type: 'button', textContent, onclick, ...props });
+
+  if (renaming === t.id) {
+    const input = el('input', { type: 'text', value: t.name, maxLength: 60, ariaLabel: 'New name', style: 'flex:1' });
+    const save = () => changeTemplates('/' + t.id, { method: 'PUT', body: JSON.stringify({ name: input.value }) }, () => 'Renamed.');
+    const stop = () => { renaming = null; renderTemplates(); };
+    input.onkeydown = (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') stop(); };
+    return el('li', { className: 'role' }, input, btn('Save name', save, { className: 'primary' }), btn('Cancel', stop));
+  }
+
+  const count = (tier) => t.steps.filter((s) => s.tier === tier).length;
+  const name = el('span', { className: 'name' }, t.name, el('small', { textContent: `${count('critical')} critical, ${count('extra')} beyond the minimum` }));
+  const star = btn(t.starred ? '★' : '☆',
+    () => changeTemplates('/' + t.id, { method: 'PUT', body: JSON.stringify({ starred: !t.starred }) }),
+    { className: 'icon star' + (t.starred ? ' on' : ''), title: t.starred ? 'Remove star' : 'Star', ariaLabel: `Star ${t.name}`, ariaPressed: String(t.starred) });
+  const use = t.active
+    ? el('span', { className: 'pill in-use', textContent: 'In use' })
+    : btn('Use', (e) => useTemplate(t, e.currentTarget), { className: 'primary' });
+  const edit = () => {
+    openTemplate(t.id);
+    $('#template-panel').scrollIntoView({ behavior: 'smooth' });
+  };
+  return el('li', { className: 'role' },
+    grip('Drag to sort, or use the arrow keys'), star, name,
+    el('span', { className: 'acts' },
+      use,
+      btn('Edit', (e) => (templateDirty ? armed(e.currentTarget, 'Discard unsaved template?', edit) : edit())),
+      btn('Rename', () => { renaming = t.id; renderTemplates(); $('#templates input').select(); }),
+      btn('Delete', (e) => armed(e.currentTarget, 'Confirm delete', () =>
+        changeTemplates('/' + t.id, { method: 'DELETE' }, () => {
+          if (editing === t.id) openTemplate(null);
+          return `Deleted "${t.name}".`;
+        })), { className: 'danger' }),
+    ),
+  );
+}
+
+function renderTemplates() {
+  const list = $('#templates');
+  list.replaceChildren(...state.templates.map(templateRow));
+  if (!state.templates.length) list.append(el('li', { className: 'empty', textContent: 'No templates yet. Save one below.' }));
+}
+
+sortable([$('#templates')], (from, to) => {
+  if (from.index !== to.index) {
+    const [t] = state.templates.splice(from.index, 1);
+    state.templates.splice(to.index, 0, t);
+    changeTemplates('/order', { method: 'PUT', body: JSON.stringify({ ids: state.templates.map((x) => x.id) }) });
+  }
+  renderTemplates();
+});
 
 // ---------- submissions ----------
 function renderSubs() {
@@ -303,9 +467,13 @@ function download() {
 
 // ---------- load ----------
 async function load() {
-  state = await api('/api/admin/state');
+  const fresh = await api('/api/admin/state');
+  if (document.body.classList.contains('dragging')) return; // don't redraw a list mid-drag
+  state = fresh;
   if (!rolesDirty) resetDraft();
   if (!stepsDirty) resetSteps();
+  if (!templateDirty && editing === null) { templateEditor.set(state.steps); setTemplateDirty(false); }
+  if (renaming === null) renderTemplates();
   renderRoster();
   renderCoverage();
   renderSubs();
@@ -326,15 +494,19 @@ async function signIn(pw) {
 }
 
 $('#login-form').addEventListener('submit', (e) => { e.preventDefault(); signIn($('#password').value); });
-$('#refresh').onclick = () => load().catch((e) => msg('#subs-msg', e.message, 'error'));
+$('#refresh').onclick = () => load().catch((e) => { $('#refreshed').textContent = e.message; });
 $('#add-role').onclick = () => { draftRoles.push({ name: '', min: 0, modes: ['me', 'bot'], bots: [] }); setDirty(true); renderRoles(); $('#roles tr:last-child input[type=text]').focus(); };
 $('#save-roles').onclick = saveRoles;
 $('#discard-roles').onclick = () => { resetDraft(); msg('#roles-msg', ''); };
 $('#download').onclick = download;
-$('#add-critical').onclick = () => addStep('critical');
-$('#add-extra').onclick = () => addStep('extra');
 $('#save-steps').onclick = saveSteps;
 $('#discard-steps').onclick = () => { resetSteps(); msg('#steps-msg', ''); };
+$('#template-name').oninput = () => setTemplateDirty(true);
+$('#template-save').onclick = saveTemplate;
+$('#template-cancel').onclick = () => openTemplate(null);
+$('#template-from-live').onclick = () => { templateEditor.set(state.steps); setTemplateDirty(true); };
+window.addEventListener('hashchange', showTab);
+showTab();
 $('#reset-all').onclick = () => armed($('#reset-all'), 'Click again to delete every submission', async () => {
   try {
     const { cleared } = await api('/api/admin/submissions', { method: 'DELETE' });

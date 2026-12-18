@@ -4,7 +4,7 @@ Role signup for the Vulak raid. Players rank the roles they're willing to play (
 
 - `/` is the player signup page. Players give a toon name for every role they'll play on their own character, and can remove themselves from all roles.
 - `/sheet` is the live roster everyone can refresh: every role, who fills each slot, and their toon or the bot they've been given.
-- `/admin` is the admin panel (password protected).
+- `/admin` is the admin panel (password protected), split into tabs: Roster, Sign-ups per role, Submissions, Priority order, Roles, Templates and Group Editor (a placeholder for now). Each tab has its own link, like `/admin#/templates`.
 
 ## How slotting works
 
@@ -14,6 +14,8 @@ On every request the Worker (`src/assign.js`) fills those slots in order. If a s
 
 - The signup page shows progress per tier and the next unfilled slots ("Most needed right now").
 - The admin panel shows the full roster, who isn't placed, and lets you edit the priority order.
+
+**Templates.** The Templates tab keeps named priority orders. Pressing Use makes one the live priority order, and assignments are refigured from it. Two templates can't hold the same order or share a name. Steps for roles that no longer exist are skipped when a template is used. Migration 0008 saves the order in place at that point as "Default".
 
 **Bots.** In the admin Roles table, each role can list bot names. That caps how many players can fill the role as a bot, and each of them is given a specific bot, shown on the sheet. A role with no bot names has no cap, and its bot players show as "name TBD". Pillar Mage (migration 0006, which replaced the old Brotheb and Policoth roles) has two bots, Brotheb and Policoth: the 1st Pillar Mage slot gets Brotheb and the 2nd gets Policoth. Migration 0004 loads the rest of the bot list. A bot written as "Name (proxy)" is a proxy bot: only players who tick "I can use proxy" on the signup page can be given one, and they get proxy bots first so normal bots stay free for everyone else. A player who ticked both Me and Bot plays their own toon, which leaves the bot for someone who can only play a bot.
 
@@ -49,7 +51,7 @@ npm install
 cp .dev.vars.example .dev.vars         # local admin password is "changeme"
 npm run db:migrate:local
 npm run dev                            # http://localhost:8787
-npm test                               # slotting unit tests
+npm test                               # unit tests (needs Node 22.13+)
 ```
 
 ## Data
@@ -80,8 +82,13 @@ Each submission is stored as:
 | GET | `/api/submission?player=NAME` | anyone | One player's submission |
 | POST | `/api/submit` | anyone | `{player, proxy, roles:[{roleId, modes, toon}]}` in preference order (`toon` required when `modes` has `me`) |
 | DELETE | `/api/submission?player=NAME` | anyone | Withdraw from all roles |
-| GET | `/api/admin/state` | admin | Roles, priority steps, submissions and the current assignment |
+| GET | `/api/admin/state` | admin | Roles, priority steps, templates, submissions and the current assignment |
 | PUT | `/api/admin/priorities` | admin | Replace the priority order `{steps:[{tier, roleId, target}]}` (`target` null = no limit) |
+| POST | `/api/admin/templates` | admin | Save a template `{name, steps}`; 409 if the name or order is already saved |
+| PUT | `/api/admin/templates/ID` | admin | Change any of `{name, steps, starred}` |
+| DELETE | `/api/admin/templates/ID` | admin | Delete a template |
+| POST | `/api/admin/templates/ID/use` | admin | Make a template the live priority order |
+| PUT | `/api/admin/templates/order` | admin | Sort the list `{ids:[...]}` |
 | PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, min, modes, bots}]}` |
 | DELETE | `/api/admin/submissions` | admin | Clear every submission |
 | DELETE | `/api/admin/submissions/NAME` | admin | Clear one player |

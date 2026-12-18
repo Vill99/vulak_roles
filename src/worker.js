@@ -2,6 +2,7 @@
 // only /api/* reaches this code.
 
 import { assign, needs } from './assign.js';
+import { stepsKey, usableSteps } from './templates.js';
 
 const MODES = ['me', 'bot'];
 const TIERS = ['critical', 'extra'];
@@ -67,6 +68,23 @@ async function getSubmissions(env) {
   return results.map(rowToSubmission);
 }
 
+async function getTemplates(env) {
+  const { results } = await env.DB.prepare('SELECT * FROM priority_templates ORDER BY sort, id').all();
+  return results.map((r) => ({ id: r.id, name: r.name, starred: !!r.starred, steps: JSON.parse(r.steps) }));
+}
+
+// Statements that replace the live priority order, to run in one batch.
+function replaceSteps(env, steps) {
+  return [
+    env.DB.prepare('DELETE FROM priority_steps'),
+    ...steps.map((st, i) =>
+      env.DB.prepare('INSERT INTO priority_steps (sort, tier, role_id, target) VALUES (?, ?, ?, ?)').bind(
+        i + 1, st.tier, st.roleId, st.target
+      )
+    ),
+  ];
+}
+
 async function currentAssignment(env) {
   const [roles, steps, submissions] = await Promise.all([getRoles(env), getSteps(env), getSubmissions(env)]);
   return { roles, steps, submissions, assignment: assign(roles, steps, submissions) };
@@ -84,6 +102,83 @@ function cleanSteps(steps, roles) {
     if (!blank && !(target >= 1 && target <= 999)) throw new HttpError(400, '"Up to" must be a number from 1 to 999, or blank for no limit');
     return { tier: st.tier, roleId: st.roleId, target };
   });
+}
+
+// Validate a template's name and steps. `id` is the template being changed, if any.
+function cleanTemplate({ name, steps }, templates, roles, id = null) {
+  const others = templates.filter((t) => t.id !== id);
+  const out = {};
+  if (name !== undefined) {
+    out.name = String(name).trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!out.name) throw new HttpError(400, 'Give the template a name');
+    const taken = others.find((t) => t.name.toLowerCase() === out.name.toLowerCase());
+    if (taken) throw new HttpError(409, `There is already a template called "${taken.name}"`);
+  }
+  if (steps !== undefined) {
+    out.steps = stepsKey(cleanSteps(steps, roles));
+    if (out.steps === '[]') throw new HttpError(400, 'Add at least one step');
+    const same = others.find((t) => stepsKey(t.steps) === out.steps);
+    if (same) throw new HttpError(409, `This is the same order as the template "${same.name}"`);
+  }
+  return out;
+}
+
+async function templateRoute(request, env, method, rest) {
+  const [roles, templates] = await Promise.all([getRoles(env), getTemplates(env)]);
+
+  if (method === 'POST' && rest === '') {
+    const body = await readJson(request);
+    const t = cleanTemplate({ name: body?.name ?? '', steps: body?.steps ?? [] }, templates, roles);
+    const row = await env.DB.prepare(
+      `INSERT INTO priority_templates (name, steps, sort)
+       VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM priority_templates)) RETURNING id`
+    ).bind(t.name, t.steps).first();
+    return json({ id: row.id });
+  }
+
+  if (method === 'PUT' && rest === '/order') {
+    const ids = (await readJson(request))?.ids;
+    if (!Array.isArray(ids)) throw new HttpError(400, 'ids must be a list');
+    // Templates missing from the list (added meanwhile by another admin) go last.
+    const at = (t) => (ids.includes(t.id) ? ids.indexOf(t.id) : ids.length);
+    const sorted = [...templates].sort((a, b) => at(a) - at(b));
+    if (sorted.length) {
+      await env.DB.batch(sorted.map((t, i) =>
+        env.DB.prepare('UPDATE priority_templates SET sort = ? WHERE id = ?').bind(i + 1, t.id)));
+    }
+    return json({ ok: true });
+  }
+
+  const m = rest.match(/^\/(\d+)(\/use)?$/);
+  if (!m) throw new HttpError(404, 'Not found');
+  const template = templates.find((t) => t.id === Number(m[1]));
+  if (!template) throw new HttpError(404, 'That template no longer exists');
+
+  if (method === 'POST' && m[2]) {
+    const steps = usableSteps(template.steps, roles);
+    if (!steps.length) throw new HttpError(400, 'None of the roles in this template exist any more');
+    await env.DB.batch(replaceSteps(env, steps));
+    return json({ skipped: template.steps.length - steps.length });
+  }
+
+  if (method === 'PUT' && !m[2]) {
+    const body = await readJson(request);
+    const t = cleanTemplate({ name: body?.name, steps: body?.steps }, templates, roles, template.id);
+    await env.DB.prepare('UPDATE priority_templates SET name = ?, steps = ?, starred = ? WHERE id = ?').bind(
+      t.name ?? template.name,
+      t.steps ?? stepsKey(template.steps),
+      (typeof body?.starred === 'boolean' ? body.starred : template.starred) ? 1 : 0,
+      template.id
+    ).run();
+    return json({ ok: true });
+  }
+
+  if (method === 'DELETE' && !m[2]) {
+    await env.DB.prepare('DELETE FROM priority_templates WHERE id = ?').bind(template.id).run();
+    return json({ removed: template.id });
+  }
+
+  throw new HttpError(404, 'Not found');
 }
 
 function rowToSubmission(row) {
@@ -220,20 +315,23 @@ async function route(request, env, url, path) {
     if (!(await isAdmin(request, env))) throw new HttpError(401, 'Wrong admin password');
 
     if (method === 'GET' && path === '/api/admin/state') {
-      return json(await currentAssignment(env));
+      const [current, templates] = await Promise.all([currentAssignment(env), getTemplates(env)]);
+      // `active` marks the template that matches the live priority order.
+      const live = stepsKey(current.steps);
+      return json({
+        ...current,
+        templates: templates.map((t) => ({ ...t, active: stepsKey(usableSteps(t.steps, current.roles)) === live })),
+      });
     }
 
     if (method === 'PUT' && path === '/api/admin/priorities') {
       const steps = cleanSteps((await readJson(request)).steps, await getRoles(env));
-      await env.DB.batch([
-        env.DB.prepare('DELETE FROM priority_steps'),
-        ...steps.map((st, i) =>
-          env.DB.prepare('INSERT INTO priority_steps (sort, tier, role_id, target) VALUES (?, ?, ?, ?)').bind(
-            i + 1, st.tier, st.roleId, st.target
-          )
-        ),
-      ]);
+      await env.DB.batch(replaceSteps(env, steps));
       return json({ steps: await getSteps(env) });
+    }
+
+    if (path === '/api/admin/templates' || path.startsWith('/api/admin/templates/')) {
+      return await templateRoute(request, env, method, path.slice('/api/admin/templates'.length));
     }
 
     if (method === 'PUT' && path === '/api/admin/roles') {
