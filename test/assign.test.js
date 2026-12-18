@@ -3,23 +3,23 @@ import assert from 'node:assert/strict';
 import { assign, needs } from '../src/assign.js';
 
 const roles = [
-  { id: 'brotheb', name: 'Brotheb', min: 1, modes: ['bot'] },
+  { id: 'pillar-mage', name: 'Pillar Mage', min: 1, modes: ['bot'] },
   { id: 'cleric', name: 'Cleric', min: 2, modes: ['me', 'bot'] },
   { id: 'tank', name: 'Tank', min: 1, modes: ['me', 'bot'] },
   { id: 'dps', name: 'DPS', min: 0, modes: ['me', 'bot'] },
 ];
 const steps = [
-  { tier: 'critical', roleId: 'brotheb', target: 1 },
+  { tier: 'critical', roleId: 'pillar-mage', target: 1 },
   { tier: 'critical', roleId: 'tank', target: 1 },
   { tier: 'extra', roleId: 'cleric', target: 3 },
   { tier: 'extra', roleId: 'dps', target: null },
 ];
-const sub = (player, ...ids) => ({ player, roles: ids.map((roleId, i) => ({ rank: i + 1, roleId, modes: roleId === 'brotheb' ? ['bot'] : ['me'] })) });
+const sub = (player, ...ids) => ({ player, roles: ids.map((roleId, i) => ({ rank: i + 1, roleId, modes: roleId === 'pillar-mage' ? ['bot'] : ['me'] })) });
 const who = (r, id, n = 1) => r.slots.find((s) => s.roleId === id && s.n === n)?.player;
 
 test('moves a placed player when that fills a more critical slot', () => {
-  const r = assign(roles, steps, [sub('A', 'tank', 'brotheb'), sub('B', 'cleric', 'tank')]);
-  assert.equal(who(r, 'brotheb'), 'A');
+  const r = assign(roles, steps, [sub('A', 'tank', 'pillar-mage'), sub('B', 'cleric', 'tank')]);
+  assert.equal(who(r, 'pillar-mage'), 'A');
   assert.equal(who(r, 'tank'), 'B');
   assert.deepEqual(r.summary.critical, { filled: 2, total: 2 });
 });
@@ -31,14 +31,14 @@ test('swaps players towards their higher-ranked roles', () => {
 });
 
 test('open-ended DPS takes everyone willing; the rest go to the bench', () => {
-  const r = assign(roles, steps, [sub('E', 'dps'), sub('F', 'dps'), sub('G', 'brotheb'), sub('H', 'brotheb')]);
+  const r = assign(roles, steps, [sub('E', 'dps'), sub('F', 'dps'), sub('G', 'pillar-mage'), sub('H', 'pillar-mage')]);
   assert.equal(r.slots.filter((s) => s.roleId === 'dps' && s.player).length, 2);
   assert.deepEqual(r.bench, ['H']);
 });
 
 test('most-needed list follows priority order and shows an open-ended role once', () => {
   const next = needs(assign(roles, steps, [sub('E', 'dps')]), 10).next;
-  assert.deepEqual(next.map((s) => `${s.roleId}#${s.n}`), ['brotheb#1', 'tank#1', 'cleric#1', 'cleric#2', 'cleric#3', 'dps#2']);
+  assert.deepEqual(next.map((s) => `${s.roleId}#${s.n}`), ['pillar-mage#1', 'tank#1', 'cleric#1', 'cleric#2', 'cleric#3', 'dps#2']);
 });
 
 test('named bots cap how many players can fill a role as a bot, and each gets a name', () => {
@@ -62,16 +62,16 @@ test('named bots cap how many players can fill a role as a bot, and each gets a 
 
 test('frees a bot by moving an either-way player to their own toon when needed', () => {
   const botRoles = [
-    { id: 'brotheb', name: 'Brotheb', min: 1, modes: ['bot'], bots: ['Brotheb'] },
+    { id: 'pillar-mage', name: 'Pillar Mage', min: 1, modes: ['bot'], bots: ['Brotheb'] },
     { id: 'tank', name: 'Tank', min: 1, modes: ['me', 'bot'], bots: ['Tankbot'] },
   ];
   const r = assign(botRoles, [], [
     { player: 'A', roles: [{ rank: 1, roleId: 'tank', modes: ['bot'] }] },
-    { player: 'B', roles: [{ rank: 1, roleId: 'tank', modes: ['me', 'bot'], toon: 'Big' }, { rank: 2, roleId: 'brotheb', modes: ['bot'] }] },
+    { player: 'B', roles: [{ rank: 1, roleId: 'tank', modes: ['me', 'bot'], toon: 'Big' }, { rank: 2, roleId: 'pillar-mage', modes: ['bot'] }] },
   ]);
   assert.equal(r.bench.length, 0);
   const tank = r.slots.find((x) => x.roleId === 'tank');
-  const bro = r.slots.find((x) => x.roleId === 'brotheb');
+  const bro = r.slots.find((x) => x.roleId === 'pillar-mage');
   assert.equal(bro.player, 'B');
   assert.equal(bro.bot, 'Brotheb');
   assert.equal(tank.player, 'A');
@@ -98,4 +98,14 @@ test('a mode the role no longer allows is ignored', () => {
   const monk = [{ id: 'monk', name: 'DA Monk', min: 1, modes: ['me'] }];
   const r = assign(monk, [], [{ player: 'A', roles: [{ rank: 1, roleId: 'monk', modes: ['bot'] }] }]);
   assert.deepEqual(r.bench, ['A']);
+});
+
+test('Pillar Mage hands out Brotheb to the 1st slot and Policoth to the 2nd', () => {
+  const pillar = [{ id: 'pillar-mage', name: 'Pillar Mage', min: 2, modes: ['bot'], bots: ['Brotheb', 'Policoth'] }];
+  const s = (player) => ({ player, roles: [{ rank: 1, roleId: 'pillar-mage', modes: ['bot'] }] });
+  const one = assign(pillar, [{ tier: 'critical', roleId: 'pillar-mage', target: 1 }], [s('A')]);
+  assert.equal(one.slots.find((x) => x.n === 1).bot, 'Brotheb');
+  const three = assign(pillar, [], [s('A'), s('B'), s('C')]);
+  assert.deepEqual(three.slots.map((x) => x.bot), ['Brotheb', 'Policoth']);
+  assert.deepEqual(three.bench, ['C']);
 });
