@@ -8,14 +8,14 @@ Role signup for the Vulak raid. Players rank the roles they're willing to play (
 
 ## How slotting works
 
-The admin panel holds a **priority order**: critical steps (e.g. "Brotheb up to 1", "Cleric up to 10"), then every role topped up to its minimum, then extra steps beyond the minimum (e.g. "Cleric up to 13", "DPS, no limit"). That turns into an ordered list of slots: 1st Brotheb, 1st DA Monk, 2nd DA Monk, and so on.
+The admin panel holds a **priority order**: critical steps (e.g. "Pillar Mage up to 1", "Cleric up to 10"), then every role topped up to its minimum, then extra steps beyond the minimum (e.g. "Cleric up to 13", "DPS, no limit"). That turns into an ordered list of slots: 1st Pillar Mage, 1st DA Monk, 2nd DA Monk, and so on.
 
 On every request the Worker (`src/assign.js`) fills those slots in order. If a slot can only be filled by moving someone who is already placed, it moves them, but it never leaves an earlier slot empty to fill a later one. Then it swaps pairs of players when that gets both of them higher-ranked choices. With ~60 players this takes a couple of milliseconds.
 
 - The signup page shows progress per tier and the next unfilled slots ("Most needed right now").
 - The admin panel shows the full roster, who isn't placed, and lets you edit the priority order.
 
-**Bots.** In the admin Roles table, each role can list bot names. That caps how many players can fill the role as a bot, and each of them is given a specific bot, shown on the sheet. A role with no bot names has no cap, and its bot players show as "name TBD". Brotheb and Policoth start with one bot each, and migration 0004 loads the full bot list. A bot written as "Name (proxy)" is a proxy bot: only players who tick "I can use proxy" on the signup page can be given one, and they get proxy bots first so normal bots stay free for everyone else. A player who ticked both Me and Bot plays their own toon, which leaves the bot for someone who can only play a bot.
+**Bots.** In the admin Roles table, each role can list bot names. That caps how many players can fill the role as a bot, and each of them is given a specific bot, shown on the sheet. A role with no bot names has no cap, and its bot players show as "name TBD". Pillar Mage (migration 0006, which replaced the old Brotheb and Policoth roles) has two bots, Brotheb and Policoth: the 1st Pillar Mage slot gets Brotheb and the 2nd gets Policoth. Migration 0004 loads the rest of the bot list. A bot written as "Name (proxy)" is a proxy bot: only players who tick "I can use proxy" on the signup page can be given one, and they get proxy bots first so normal bots stay free for everyone else. A player who ticked both Me and Bot plays their own toon, which leaves the bot for someone who can only play a bot.
 
 It runs as one Cloudflare Worker that serves the pages and a small API, with a D1 database for roles and submissions. Everything fits in Cloudflare's free plan.
 
@@ -61,7 +61,7 @@ Each submission is stored as:
   "player": "Josh",
   "roles": [
     { "rank": 1, "roleId": "cleric", "role": "Cleric", "modes": ["me", "bot"], "toon": "Vill" },
-    { "rank": 2, "roleId": "brotheb", "role": "Brotheb", "modes": ["bot"] }
+    { "rank": 2, "roleId": "pillar-mage", "role": "Pillar Mage", "modes": ["bot"] }
   ],
   "submittedAt": "2026-12-18T05:28:09.119Z",
   "updatedAt": "2026-12-18T05:28:09.119Z"
