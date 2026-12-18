@@ -263,3 +263,12 @@ button.grip { background: none; border: 0; }
 .role .acts button { padding: 5px 10px; font-size: 14px; }
 .pill.in-use { border-color: var(--good); color: var(--good); margin: 0 6px 0 0; }
 @media (max-width: 480px) { #templates .role .acts { flex-basis: 100%; } }
+
+/* ---------- stamping and history ---------- */
+.small-link { color: var(--accent); font-size: 14px; }
+#stamp-msg a { color: var(--accent); }
+#stamp-msg:empty { display: none; }
+dialog.panel { color: var(--text); width: min(440px, calc(100vw - 32px)); padding: 20px; }
+dialog.panel::backdrop { background: rgba(0, 0, 0, .6); }
+.stamp-warning { margin: 8px 0; color: var(--bad); font-weight: 700; }
+.stamp-warning:empty { display: none; }
