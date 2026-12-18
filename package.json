@@ -1,0 +1,14 @@
+{
+  "name": "vulak-roles",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate:local": "wrangler d1 migrations apply vulak-roles --local",
+    "db:migrate:remote": "wrangler d1 migrations apply vulak-roles --remote",
+    "deploy": "wrangler d1 migrations apply vulak-roles --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}

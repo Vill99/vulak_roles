@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vulak Role Signup</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%9A%94%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <h1><span>Vulak</span> Role Signup</h1>
+    <p>Pick every role you're willing to play, then put them in order of preference.</p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <label class="field" for="player">Your name</label>
+      <div class="row-flex">
+        <input id="player" type="text" maxlength="40" autocomplete="nickname" placeholder="Main character name" style="flex:1;min-width:200px">
+      </div>
+      <p id="loaded" class="msg muted"></p>
+    </section>
+
+    <div class="boards">
+      <section class="panel">
+        <h2>Available roles</h2>
+        <p class="hint">Tick <b>Me</b> to play your own character, <b>Bot</b> to play a shared character, or both if either is fine. Drag a role (or press +) to add it.</p>
+        <ul id="pool" class="list" aria-label="Available roles"></ul>
+      </section>
+
+      <section class="panel">
+        <h2>Your roles, most wanted first</h2>
+        <p class="hint">Drag to reorder. Press × or drag a role back to remove it.</p>
+        <ol id="picked" class="list" aria-label="Your ranked roles"></ol>
+      </section>
+    </div>
+
+    <div class="submit-bar">
+      <button id="submit" class="primary">Submit</button>
+      <span id="status" class="msg"></span>
+    </div>
+
+    <section id="result" class="panel hidden" style="margin-top:16px">
+      <h2>Your submission</h2>
+      <p class="hint">This is what was saved. You can change your roles and submit again at any time.</p>
+      <pre id="out" class="out"></pre>
+    </section>
+  </main>
+
+  <script src="/signup.js" type="module"></script>
+</body>
+</html>

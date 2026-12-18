@@ -1,0 +1,332 @@
+// Player signup page: two lists, drag (mouse or touch) between them, submit as JSON.
+
+const $ = (sel) => document.querySelector(sel);
+const poolEl = $('#pool');
+const pickedEl = $('#picked');
+const playerEl = $('#player');
+const statusEl = $('#status');
+const loadedEl = $('#loaded');
+
+let roles = [];             // [{id, name, min, modes:['me','bot']}] in admin order
+const poolModes = new Map(); // roleId -> Set of ticked modes while the role sits in the pool
+let picked = [];            // [{roleId, modes:Set}] in preference order
+
+const roleById = (id) => roles.find((r) => r.id === id);
+const defaultModes = (role) => new Set([role.modes.includes('me') ? 'me' : 'bot']);
+
+function setStatus(text, kind = '') {
+  statusEl.textContent = text;
+  statusEl.className = 'msg ' + kind;
+}
+
+// ---------- rendering ----------
+function modeToggles(role, modes, onChange) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modes';
+  for (const [mode, label] of [['me', 'Me'], ['bot', 'Bot']]) {
+    const allowed = role.modes.includes(mode);
+    const l = document.createElement('label');
+    l.className = mode;
+    l.title = !allowed
+      ? (mode === 'me' ? 'This role is always a shared character' : 'No bot for this role')
+      : (mode === 'me' ? 'Play your own character' : 'Play a shared character (bot)');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = allowed && modes.has(mode);
+    cb.disabled = !allowed;
+    cb.addEventListener('change', () => {
+      if (cb.checked) modes.add(mode);
+      else if (modes.size > 1) modes.delete(mode);
+      else cb.checked = true; // keep at least one ticked
+      onChange && onChange();
+    });
+    l.append(cb, label);
+    wrap.append(l);
+  }
+  return wrap;
+}
+
+function button(text, title, onClick, cls = 'icon') {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = cls;
+  b.textContent = text;
+  b.title = title;
+  b.setAttribute('aria-label', title);
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function roleRow(role, { rank, modes, inPicked }) {
+  const li = document.createElement('li');
+  li.className = 'role';
+  li.dataset.id = role.id;
+
+  const grip = document.createElement('span');
+  grip.className = 'grip';
+  grip.textContent = '⋮⋮';
+  grip.title = 'Drag';
+  li.append(grip);
+
+  if (inPicked) {
+    const r = document.createElement('span');
+    r.className = 'rank';
+    r.textContent = rank;
+    li.append(r);
+  }
+
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = role.name;
+  if (role.modes.length === 1 && role.modes[0] === 'bot') {
+    const s = document.createElement('small');
+    s.textContent = 'Shared character';
+    name.append(s);
+  }
+  li.append(name, modeToggles(role, modes));
+
+  if (inPicked) {
+    const i = rank - 1;
+    li.append(
+      button('↑', `Move ${role.name} up`, () => move(i, i - 1)),
+      button('↓', `Move ${role.name} down`, () => move(i, i + 1)),
+      button('×', `Remove ${role.name}`, () => unpick(role.id)),
+    );
+  } else {
+    li.append(button('+', `Add ${role.name}`, () => pick(role.id, picked.length)));
+  }
+
+  li.addEventListener('pointerdown', (e) => startDrag(e, li, role.id, inPicked));
+  return li;
+}
+
+function render() {
+  const pickedIds = new Set(picked.map((p) => p.roleId));
+  poolEl.replaceChildren();
+  for (const role of roles) {
+    if (pickedIds.has(role.id)) continue;
+    if (!poolModes.has(role.id)) poolModes.set(role.id, defaultModes(role));
+    poolEl.append(roleRow(role, { modes: poolModes.get(role.id), inPicked: false }));
+  }
+  if (!poolEl.children.length) poolEl.append(emptyNote("You've added every role."));
+
+  pickedEl.replaceChildren();
+  picked.forEach((p, i) => {
+    pickedEl.append(roleRow(roleById(p.roleId), { rank: i + 1, modes: p.modes, inPicked: true }));
+  });
+  if (!picked.length) pickedEl.append(emptyNote('Drag roles here, your favourite at the top.'));
+}
+
+function emptyNote(text) {
+  const li = document.createElement('li');
+  li.className = 'empty';
+  li.textContent = text;
+  return li;
+}
+
+// ---------- state changes ----------
+function pick(roleId, index) {
+  const existing = picked.findIndex((p) => p.roleId === roleId);
+  let entry;
+  if (existing >= 0) {
+    [entry] = picked.splice(existing, 1);
+    if (existing < index) index--;
+  } else {
+    entry = { roleId, modes: new Set(poolModes.get(roleId) || defaultModes(roleById(roleId))) };
+  }
+  picked.splice(Math.max(0, Math.min(index, picked.length)), 0, entry);
+  render();
+}
+
+function unpick(roleId) {
+  const i = picked.findIndex((p) => p.roleId === roleId);
+  if (i < 0) return;
+  const [entry] = picked.splice(i, 1);
+  poolModes.set(roleId, entry.modes); // keep the player's ticks if they add it back
+  render();
+}
+
+function move(from, to) {
+  if (to < 0 || to >= picked.length) return;
+  const [entry] = picked.splice(from, 1);
+  picked.splice(to, 0, entry);
+  render();
+}
+
+// ---------- drag and drop (pointer events: mouse, touch, pen) ----------
+let drag = null;
+
+function startDrag(e, li, roleId, fromPicked) {
+  if (e.button !== 0) return;
+  if (e.target.closest('input, label, button')) return;
+  // On touch, only the grip starts a drag so the page can still scroll.
+  if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
+  const rect = li.getBoundingClientRect();
+  drag = {
+    li, roleId, fromPicked, started: false,
+    startX: e.clientX, startY: e.clientY,
+    offX: e.clientX - rect.left, offY: e.clientY - rect.top,
+    width: rect.width, floating: null, over: null,
+  };
+  e.preventDefault();
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+}
+
+function overList(x, y) {
+  for (const el of [pickedEl, poolEl]) {
+    const r = el.getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top - 10 && y <= r.bottom + 10) return el;
+  }
+  return null;
+}
+
+function onMove(e) {
+  if (!drag) return;
+  if (!drag.started) {
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
+    drag.started = true;
+    drag.floating = drag.li.cloneNode(true);
+    drag.floating.classList.add('floating');
+    drag.floating.style.width = drag.width + 'px';
+    document.body.append(drag.floating);
+    drag.li.classList.add('ghost');
+    document.body.classList.add('dragging');
+  }
+  drag.floating.style.left = e.clientX - drag.offX + 'px';
+  drag.floating.style.top = e.clientY - drag.offY + 'px';
+
+  // Scroll when dragging near the top or bottom of the screen.
+  if (e.clientY < 60) window.scrollBy(0, -12);
+  else if (e.clientY > window.innerHeight - 60) window.scrollBy(0, 12);
+
+  const over = overList(e.clientX, e.clientY);
+  drag.over = over;
+  pickedEl.classList.toggle('drop-target', over === pickedEl);
+  poolEl.classList.toggle('drop-target', over === poolEl && drag.fromPicked);
+
+  if (over === pickedEl) {
+    // Slide the ghost into the slot under the pointer.
+    pickedEl.querySelector('.empty')?.remove();
+    const items = [...pickedEl.querySelectorAll('.role:not(.ghost)')];
+    const before = items.find((it) => {
+      const r = it.getBoundingClientRect();
+      return e.clientY < r.top + r.height / 2;
+    });
+    if (before) pickedEl.insertBefore(drag.li, before);
+    else pickedEl.append(drag.li);
+  }
+}
+
+function endDrag() {
+  window.removeEventListener('pointermove', onMove);
+  window.removeEventListener('pointerup', onUp);
+  window.removeEventListener('pointercancel', onCancel);
+  drag?.floating?.remove();
+  document.body.classList.remove('dragging');
+  pickedEl.classList.remove('drop-target');
+  poolEl.classList.remove('drop-target');
+}
+
+function onUp() {
+  const d = drag;
+  endDrag();
+  drag = null;
+  if (!d || !d.started) return;
+  if (d.over === pickedEl) {
+    const index = [...pickedEl.querySelectorAll('.role')].indexOf(d.li);
+    pick(d.roleId, index);
+  } else if (d.over === poolEl && d.fromPicked) {
+    unpick(d.roleId);
+  } else {
+    render();
+  }
+}
+
+function onCancel() {
+  endDrag();
+  drag = null;
+  render();
+}
+
+// ---------- loading and submitting ----------
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+  return body;
+}
+
+function applySubmission(sub) {
+  picked = sub.roles
+    .filter((r) => roleById(r.roleId))
+    .map((r) => ({
+      roleId: r.roleId,
+      modes: new Set((r.modes || []).filter((m) => roleById(r.roleId).modes.includes(m))),
+    }))
+    .map((p) => (p.modes.size ? p : { ...p, modes: defaultModes(roleById(p.roleId)) }));
+  render();
+}
+
+async function checkExisting() {
+  const name = playerEl.value.trim();
+  loadedEl.textContent = '';
+  if (!name) return;
+  localStorage.setItem('vulak-player', name);
+  try {
+    const { submission } = await api('/api/submission?player=' + encodeURIComponent(name));
+    if (!submission) return;
+    const when = new Date(submission.updatedAt).toLocaleString();
+    if (!picked.length) {
+      applySubmission(submission);
+      loadedEl.textContent = `Loaded what you submitted on ${when}. Submitting again replaces it.`;
+    } else {
+      loadedEl.textContent = `You already submitted as ${submission.player} on ${when}. Submitting again replaces it.`;
+    }
+  } catch { /* lookup is a convenience; ignore failures */ }
+}
+
+async function submit() {
+  const player = playerEl.value.trim();
+  if (!player) { setStatus('Enter your name first.', 'error'); playerEl.focus(); return; }
+  if (!picked.length) { setStatus('Add at least one role.', 'error'); return; }
+  const btn = $('#submit');
+  btn.disabled = true;
+  setStatus('Saving…');
+  try {
+    const { submission } = await api('/api/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        player,
+        roles: picked.map((p) => ({ roleId: p.roleId, modes: [...p.modes] })),
+      }),
+    });
+    localStorage.setItem('vulak-player', player);
+    setStatus(`Saved ${submission.roles.length} role${submission.roles.length === 1 ? '' : 's'}.`, 'ok');
+    $('#out').textContent = JSON.stringify(submission, null, 2);
+    $('#result').classList.remove('hidden');
+    console.log('Vulak submission', submission);
+  } catch (e) {
+    setStatus(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function init() {
+  try {
+    ({ roles } = await api('/api/roles'));
+  } catch (e) {
+    setStatus('Could not load roles: ' + e.message, 'error');
+    return;
+  }
+  render();
+  playerEl.value = localStorage.getItem('vulak-player') || '';
+  playerEl.addEventListener('change', checkExisting);
+  $('#submit').addEventListener('click', submit);
+  if (playerEl.value) checkExisting();
+}
+
+init();
