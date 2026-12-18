@@ -14,7 +14,7 @@ const steps = [
   { tier: 'extra', roleId: 'cleric', target: 3 },
   { tier: 'extra', roleId: 'dps', target: null },
 ];
-const sub = (player, ...ids) => ({ player, roles: ids.map((roleId, i) => ({ rank: i + 1, roleId, modes: ['me'] })) });
+const sub = (player, ...ids) => ({ player, roles: ids.map((roleId, i) => ({ rank: i + 1, roleId, modes: roleId === 'brotheb' ? ['bot'] : ['me'] })) });
 const who = (r, id, n = 1) => r.slots.find((s) => s.roleId === id && s.n === n)?.player;
 
 test('moves a placed player when that fills a more critical slot', () => {
@@ -76,4 +76,26 @@ test('frees a bot by moving an either-way player to their own toon when needed',
   assert.equal(bro.bot, 'Brotheb');
   assert.equal(tank.player, 'A');
   assert.equal(tank.bot, 'Tankbot');
+});
+
+test('proxy bots only go to players who ticked "I can use proxy"', () => {
+  const botRoles = [{ id: 'ranger', name: 'Ranger', min: 3, modes: ['me', 'bot'], bots: ['Dareya', 'Gluwen (proxy)', 'Relbro (proxy)'] }];
+  const s = (player, proxy) => ({ player, proxy, roles: [{ rank: 1, roleId: 'ranger', modes: ['bot'] }] });
+  const r = assign(botRoles, [], [s('NoProxy1', false), s('NoProxy2', false), s('Proxy1', true), s('Proxy2', true)]);
+  const placed = Object.fromEntries(r.slots.filter((x) => x.player).map((x) => [x.player, x]));
+  // Only one normal bot: one non-proxy player gets Dareya, the other waits; proxy players get the proxy bots.
+  assert.equal(Object.keys(placed).length, 3);
+  assert.equal(r.bench.length, 1);
+  assert.match(r.bench[0], /^NoProxy/);
+  assert.equal(placed.Proxy1.botProxy, true);
+  assert.equal(placed.Proxy2.botProxy, true);
+  assert.deepEqual([placed.Proxy1.bot, placed.Proxy2.bot].sort(), ['Gluwen', 'Relbro']);
+  const np = r.slots.find((x) => x.player?.startsWith('NoProxy'));
+  assert.equal(np.bot, 'Dareya');
+});
+
+test('a mode the role no longer allows is ignored', () => {
+  const monk = [{ id: 'monk', name: 'DA Monk', min: 1, modes: ['me'] }];
+  const r = assign(monk, [], [{ player: 'A', roles: [{ rank: 1, roleId: 'monk', modes: ['bot'] }] }]);
+  assert.deepEqual(r.bench, ['A']);
 });

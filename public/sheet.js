@@ -16,7 +16,7 @@ function chip(label, { filled, total }) {
 }
 
 function who(s) {
-  if (s.mode === 'bot') return el('span', { className: 'who-bot', textContent: s.bot ? `Bot: ${s.bot}` : 'Bot (name TBD)' });
+  if (s.mode === 'bot') return el('span', { className: 'who-bot', textContent: s.bot ? `Bot: ${s.bot}${s.botProxy ? ' (proxy)' : ''}` : 'Bot (name TBD)' });
   return el('span', { className: 'who-toon', textContent: s.toon || '?' });
 }
 
