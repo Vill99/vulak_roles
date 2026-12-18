@@ -6,7 +6,8 @@
 // 2. Fill slots in that order as a max-flow problem:
 //      source -> slot -> player -> sink               (player plays their own toon,
 //                                                       or the role has unlimited bots)
-//      source -> slot -> bot pool (cap = #bots) -> player -> sink   (player plays a named bot)
+//      source -> slot -> bot pool -> normal bots (cap = #normal) -> any bot player -> sink
+//                                 -> proxy bots  (cap = #proxy)  -> players who can proxy -> sink
 //    Each new slot is kept only if an augmenting path exists. Augmenting can move
 //    already-placed players, but never empties a filled slot, so the filled set is
 //    the best possible in priority order.
@@ -64,10 +65,22 @@ export function assign(roles, steps, submissions) {
   const roleById = new Map(roles.map((r) => [r.id, r]));
   const players = submissions.map((s) => ({
     name: s.player,
-    prefs: new Map(s.roles.filter((r) => roleById.has(r.roleId)).map((r) => [r.roleId, r])),
+    proxy: !!s.proxy,
+    // Drop roles that no longer exist and modes a role no longer allows.
+    prefs: new Map(
+      s.roles
+        .filter((r) => roleById.has(r.roleId))
+        .map((r) => [r.roleId, { ...r, modes: r.modes.filter((m) => roleById.get(r.roleId).modes.includes(m)) }])
+        .filter(([, r]) => r.modes.length)
+    ),
   }));
   const slots = buildSlots(roles, steps, players.length);
-  const botNames = (r) => roleById.get(r)?.bots || [];
+  // Bot names are strings; a trailing "(proxy)" marks a proxy bot.
+  const PROXY = /\s*\(proxy\)\s*$/i;
+  const botList = new Map(roles.map((r) => [r.id, (r.bots || []).map((b) => ({ name: b.replace(PROXY, ''), proxy: PROXY.test(b) }))]));
+  const botNames = (r) => botList.get(r) || [];
+  const nNormal = (r) => botNames(r).filter((b) => !b.proxy).length;
+  const nProxy = (r) => botNames(r).filter((b) => b.proxy).length;
   const capped = (r) => botNames(r).length > 0;
   const accepts = (p, r, mode) => !!players[p].prefs.get(r)?.modes.includes(mode);
   const rank = (p, r) => players[p].prefs.get(r)?.rank ?? Infinity;
@@ -81,9 +94,14 @@ export function assign(roles, steps, submissions) {
   const pool = new Map(); // roleId -> pool entry node
   for (const r of roles) {
     if (!capped(r.id)) continue;
-    const inN = g.node(), outN = g.node();
-    g.edge(inN, outN, botNames(r.id).length);
-    players.forEach((_, p) => { if (accepts(p, r.id, 'bot')) g.edge(outN, pNode[p], 1, { kind: 'bot', roleId: r.id, p }); });
+    const inN = g.node(), normalN = g.node(), proxyN = g.node();
+    g.edge(inN, normalN, nNormal(r.id));
+    g.edge(inN, proxyN, nProxy(r.id));
+    players.forEach((pl, p) => {
+      if (!accepts(p, r.id, 'bot')) return;
+      g.edge(normalN, pNode[p], 1, { kind: 'bot', roleId: r.id, p });
+      if (pl.proxy) g.edge(proxyN, pNode[p], 1, { kind: 'bot', roleId: r.id, p });
+    });
     pool.set(r.id, inN);
   }
 
@@ -138,16 +156,26 @@ export function assign(roles, steps, submissions) {
   });
 
   // ---- bot bookkeeping ----
+  // Per role: how many bot players in total, and how many of them can't proxy.
+  // A set of bot players fits if non-proxy players <= normal bots and total <= all bots.
   const botUse = new Map();
-  const freeBots = (r) => (capped(r) ? botNames(r).length - (botUse.get(r) || 0) : Infinity);
-  const use = (r, d) => botUse.set(r, (botUse.get(r) || 0) + d);
+  const counts = (r) => botUse.get(r) || { all: 0, plain: 0 };
+  const use = (r, p, d) => {
+    const c = counts(r);
+    botUse.set(r, { all: c.all + d, plain: c.plain + (players[p].proxy ? 0 : d) });
+  };
+  const botFits = (r, p) => {
+    if (!capped(r)) return true;
+    const c = counts(r);
+    return c.all + 1 <= botNames(r).length && c.plain + (players[p].proxy ? 0 : 1) <= nNormal(r);
+  };
   placed.forEach((pl, p) => {
     if (!pl) return;
     // Someone who'll play either way uses their own toon and frees the bot.
     if (pl.mode === 'bot' && accepts(p, pl.roleId, 'me')) pl.mode = 'me';
-    if (pl.mode === 'bot') use(pl.roleId, 1);
+    if (pl.mode === 'bot') use(pl.roleId, p, 1);
   });
-  const modeFor = (p, r) => (accepts(p, r, 'me') ? 'me' : accepts(p, r, 'bot') && freeBots(r) > 0 ? 'bot' : null);
+  const modeFor = (p, r) => (accepts(p, r, 'me') ? 'me' : accepts(p, r, 'bot') && botFits(r, p) ? 'bot' : null);
 
   // ---- preference swaps (same roles stay filled) ----
   for (let pass = 0, changed = true; changed && pass < 50; pass++) {
@@ -159,20 +187,20 @@ export function assign(roles, steps, submissions) {
         if (!players[a].prefs.has(B.roleId) || !players[b].prefs.has(A.roleId)) continue;
         if (rank(a, B.roleId) + rank(b, A.roleId) >= rank(a, A.roleId) + rank(b, B.roleId)) continue;
         // Release their bots, then see whether both can take the other's role.
-        if (A.mode === 'bot') use(A.roleId, -1);
-        if (B.mode === 'bot') use(B.roleId, -1);
+        if (A.mode === 'bot') use(A.roleId, a, -1);
+        if (B.mode === 'bot') use(B.roleId, b, -1);
         const ma = modeFor(a, B.roleId);
-        if (ma === 'bot') use(B.roleId, 1);
+        if (ma === 'bot') use(B.roleId, a, 1);
         const mb = ma && modeFor(b, A.roleId);
         if (ma && mb) {
-          if (mb === 'bot') use(A.roleId, 1);
+          if (mb === 'bot') use(A.roleId, b, 1);
           placed[a] = { roleId: B.roleId, mode: ma };
           placed[b] = { roleId: A.roleId, mode: mb };
           changed = true;
         } else {
-          if (ma === 'bot') use(B.roleId, -1);
-          if (A.mode === 'bot') use(A.roleId, 1);
-          if (B.mode === 'bot') use(B.roleId, 1);
+          if (ma === 'bot') use(B.roleId, a, -1);
+          if (A.mode === 'bot') use(A.roleId, a, 1);
+          if (B.mode === 'bot') use(B.roleId, b, 1);
         }
       }
     }
@@ -189,7 +217,13 @@ export function assign(roles, steps, submissions) {
   const out = slots.map((s) => ({ ...s, player: null }));
   for (const [r, sis] of filledByRole) {
     const who = players.map((_, p) => p).filter((p) => placed[p]?.roleId === r).sort((x, y) => rank(x, r) - rank(y, r));
-    const names = [...botNames(r)];
+    // Proxy-capable bot players take proxy bots first, leaving normal bots for everyone else.
+    const normal = botNames(r).filter((b) => !b.proxy);
+    const proxyBots = botNames(r).filter((b) => b.proxy);
+    const botFor = new Map();
+    const botPlayers = who.filter((p) => placed[p].mode === 'bot');
+    for (const p of botPlayers.filter((p) => players[p].proxy)) botFor.set(p, proxyBots.shift() ?? normal.shift() ?? null);
+    for (const p of botPlayers.filter((p) => !players[p].proxy)) botFor.set(p, normal.shift() ?? null);
     sis.sort((x, y) => slots[x].n - slots[y].n).forEach((si, k) => {
       const p = who[k];
       if (p === undefined) return;
@@ -200,7 +234,8 @@ export function assign(roles, steps, submissions) {
         rank: pref.rank,
         mode,
         toon: mode === 'me' ? pref.toon || null : null,
-        bot: mode === 'bot' ? names.shift() ?? null : null,
+        bot: mode === 'bot' ? botFor.get(p)?.name ?? null : null,
+        botProxy: mode === 'bot' ? !!botFor.get(p)?.proxy : false,
       });
     });
   }

@@ -89,6 +89,7 @@ function cleanSteps(steps, roles) {
 function rowToSubmission(row) {
   return {
     player: row.player,
+    proxy: !!row.proxy,
     roles: JSON.parse(row.roles),
     submittedAt: row.submitted_at,
     updatedAt: row.updated_at,
@@ -166,8 +167,8 @@ async function route(request, env, url, path) {
 
   if (method === 'GET' && path === '/api/sheet') {
     const { roles, assignment } = await currentAssignment(env);
-    const slots = assignment.slots.map(({ roleId, n, tier, unlimited, player, mode, toon, bot }) =>
-      ({ roleId, n, tier, unlimited, player, mode, toon, bot }));
+    const slots = assignment.slots.map(({ roleId, n, tier, unlimited, player, mode, toon, bot, botProxy }) =>
+      ({ roleId, n, tier, unlimited, player, mode, toon, bot, botProxy }));
     return json({
       roles: roles.map(({ id, name, min }) => ({ id, name, min })),
       slots,
@@ -204,12 +205,12 @@ async function route(request, env, url, path) {
     const roles = cleanChoices(body.roles, await getRoles(env));
     const now = new Date().toISOString();
     const row = await env.DB.prepare(
-      `INSERT INTO submissions (player_key, player, roles, submitted_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?4)
-       ON CONFLICT(player_key) DO UPDATE SET player = ?2, roles = ?3, updated_at = ?4
+      `INSERT INTO submissions (player_key, player, roles, proxy, submitted_at, updated_at)
+       VALUES (?1, ?2, ?3, ?5, ?4, ?4)
+       ON CONFLICT(player_key) DO UPDATE SET player = ?2, roles = ?3, proxy = ?5, updated_at = ?4
        RETURNING *`
     )
-      .bind(playerKey(player), player, JSON.stringify(roles), now)
+      .bind(playerKey(player), player, JSON.stringify(roles), now, body.proxy ? 1 : 0)
       .first();
     return json({ submission: rowToSubmission(row) });
   }

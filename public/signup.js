@@ -315,6 +315,7 @@ async function api(path, opts) {
 }
 
 function applySubmission(sub) {
+  $('#proxy').checked = !!sub.proxy;
   picked = sub.roles
     .filter((r) => roleById(r.roleId))
     .map((r) => ({
@@ -365,6 +366,7 @@ async function submit() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         player,
+        proxy: $('#proxy').checked,
         roles: picked.map((p) => ({ roleId: p.roleId, modes: [...p.modes], toon: p.modes.has('me') ? p.toon.trim() : undefined })),
       }),
     });

@@ -172,7 +172,7 @@ function renderRoster() {
       el('td', {}, tier, `${ordinal(s.n)} ${s.role}`),
       el('td', { textContent: s.player || 'Open', style: 'font-weight:600' }),
       el('td', { textContent: s.player ? `#${s.rank}` : '' }),
-      el('td', { textContent: !s.player ? '' : s.mode === 'bot' ? `Bot: ${s.bot || 'name TBD'}` : s.toon || '?' }),
+      el('td', { textContent: !s.player ? '' : s.mode === 'bot' ? `Bot: ${s.bot || 'name TBD'}${s.botProxy ? ' (proxy)' : ''}` : s.toon || '?' }),
     ));
   }
   const pct = (x) => `${x.filled}/${x.total}`;
@@ -278,7 +278,7 @@ function renderSubs() {
       } catch (e) { msg('#subs-msg', e.message, 'error'); }
     });
     tbody.append(el('tr', {},
-      el('td', { textContent: s.player, style: 'font-weight:600' }),
+      el('td', { style: 'font-weight:600' }, s.player, s.proxy ? el('span', { className: 'pill', textContent: 'proxy', style: 'margin-left:6px' }) : ''),
       el('td', {}, ...pills),
       el('td', { className: 'muted', textContent: new Date(s.updatedAt).toLocaleString(), style: 'white-space:nowrap' }),
       el('td', {}, remove),

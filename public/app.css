@@ -84,7 +84,9 @@ button.icon { padding: 2px 8px; line-height: 1.4; }
 /* ---------- signup top row ---------- */
 .top-row { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; align-items: start; }
 @media (max-width: 760px) { .top-row { grid-template-columns: 1fr; } }
-.name-panel input { width: 100%; }
+.name-panel input[type=text] { width: 100%; }
+.proxy-opt { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; cursor: pointer; }
+.proxy-opt input { margin: 0; width: 16px; height: 16px; }
 .msg.small { font-size: 13px; margin-top: 6px; }
 .msg.small:empty { display: none; }
 
