@@ -10,8 +10,8 @@
 </head>
 <body>
   <header class="top">
+    <nav class="nav"><a href="/">Sign up</a><a href="/sheet">Sheet</a><a href="/admin" aria-current="page">Admin</a></nav>
     <h1><span>Vulak</span> Admin</h1>
-    <p><a href="/" style="color:var(--muted)">Back to signup</a></p>
   </header>
 
   <main>
@@ -29,7 +29,7 @@
         <h2>Roster <span id="roster-summary" class="muted" style="font-weight:400;font-size:14px"></span></h2>
         <p class="hint">Who the system would put where right now. It fills slots in priority order, moving people around if that fills more, then swaps people towards their higher-ranked choices. Updates with every submission.</p>
         <table>
-          <thead><tr><th>Slot</th><th>Player</th><th>Their rank</th><th>Me/Bot</th></tr></thead>
+          <thead><tr><th>Slot</th><th>Player</th><th>Their rank</th><th>Toon / bot</th></tr></thead>
           <tbody id="roster"></tbody>
         </table>
         <p id="bench" class="msg muted"></p>
@@ -70,9 +70,9 @@
 
       <section class="panel">
         <h2>Roles</h2>
-        <p class="hint">Change names, minimums and whether a role can be filled by a player's own character (Me), a shared character (Bot) or both. Changes take effect when you save. Removing a role drops it from everyone's list.</p>
+        <p class="hint">Change names, minimums and whether a role can be filled by a player's own toon (Me), a shared character (Bot) or both. Listing bot names caps how many players can take that role as a bot, and each one is told which bot to play. Changes take effect when you save. Removing a role drops it from everyone's list.</p>
         <table class="role-edit">
-          <thead><tr><th></th><th>Name</th><th class="num">Min</th><th>Me</th><th>Bot</th><th></th></tr></thead>
+          <thead><tr><th></th><th>Name</th><th class="num">Min</th><th>Me</th><th>Bot</th><th>Bot names (comma separated, blank = no limit)</th><th></th></tr></thead>
           <tbody id="roles"></tbody>
         </table>
         <div class="row-flex" style="margin-top:10px">

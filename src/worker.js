@@ -49,8 +49,12 @@ const slug = (s) =>
   String(s).toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'role';
 
 async function getRoles(env) {
-  const { results } = await env.DB.prepare('SELECT id, name, min, modes FROM roles ORDER BY sort, name').all();
-  return results.map((r) => ({ ...r, modes: r.modes.split(',').filter(Boolean) }));
+  const { results } = await env.DB.prepare('SELECT id, name, min, modes, bots FROM roles ORDER BY sort, name').all();
+  return results.map((r) => ({
+    ...r,
+    modes: r.modes.split(',').filter(Boolean),
+    bots: (r.bots || '').split('\n').map((b) => b.trim()).filter(Boolean),
+  }));
 }
 
 async function getSteps(env) {
@@ -120,7 +124,13 @@ function cleanChoices(choices, roles) {
     if (!modes.length) throw new HttpError(400, `Tick Me or Bot for ${role.name}`);
     const bad = modes.find((m) => !role.modes.includes(m));
     if (bad) throw new HttpError(400, `${role.name} can't be played as ${bad === 'me' ? 'your own character' : 'a bot'}`);
-    return { rank: i + 1, roleId: role.id, role: role.name, modes };
+    const choice = { rank: i + 1, roleId: role.id, role: role.name, modes };
+    if (modes.includes('me')) {
+      const toon = String(c.toon || '').trim().replace(/\s+/g, ' ').slice(0, MAX_NAME);
+      if (!toon) throw new HttpError(400, `Enter your toon name for ${role.name}`);
+      choice.toon = toon;
+    }
+    return choice;
   });
 }
 
@@ -137,7 +147,10 @@ function cleanRoles(roles) {
     const min = Math.max(0, Math.min(999, parseInt(r.min, 10) || 0));
     const modes = MODES.filter((m) => Array.isArray(r.modes) && r.modes.includes(m));
     if (!modes.length) throw new HttpError(400, `${name} must allow Me, Bot or both`);
-    return { id, name, min, modes, sort: i + 1 };
+    const bots = modes.includes('bot') && Array.isArray(r.bots)
+      ? [...new Set(r.bots.map((b) => String(b).trim().slice(0, MAX_NAME)).filter(Boolean))].slice(0, 100)
+      : [];
+    return { id, name, min, modes, bots, sort: i + 1 };
   });
 }
 
@@ -146,7 +159,31 @@ async function route(request, env, url, path) {
 
   // ---------- player API ----------
   if (method === 'GET' && path === '/api/roles') {
-    return json({ roles: await getRoles(env) });
+    // Players see how many bots a role has, not the list.
+    const roles = (await getRoles(env)).map(({ bots, ...r }) => ({ ...r, botCount: bots.length || null }));
+    return json({ roles });
+  }
+
+  if (method === 'GET' && path === '/api/sheet') {
+    const { roles, assignment } = await currentAssignment(env);
+    const slots = assignment.slots.map(({ roleId, n, tier, unlimited, player, mode, toon, bot }) =>
+      ({ roleId, n, tier, unlimited, player, mode, toon, bot }));
+    return json({
+      roles: roles.map(({ id, name, min }) => ({ id, name, min })),
+      slots,
+      bench: assignment.bench,
+      summary: assignment.summary,
+      generatedAt: new Date().toISOString(),
+    });
+  }
+
+  if (method === 'DELETE' && path === '/api/submission') {
+    // Players can withdraw themselves; same trust model as submitting by name.
+    const key = playerKey(url.searchParams.get('player') || '');
+    if (!key) throw new HttpError(400, 'Enter your name');
+    const res = await env.DB.prepare('DELETE FROM submissions WHERE player_key = ?').bind(key).run();
+    if (!res.meta.changes) throw new HttpError(404, 'No signup found under that name');
+    return json({ removed: true });
   }
 
   if (method === 'GET' && path === '/api/needs') {
@@ -205,8 +242,8 @@ async function route(request, env, url, path) {
       await env.DB.batch([
         env.DB.prepare('DELETE FROM roles'),
         ...roles.map((r) =>
-          env.DB.prepare('INSERT INTO roles (id, name, min, modes, sort) VALUES (?, ?, ?, ?, ?)').bind(
-            r.id, r.name, r.min, r.modes.join(','), r.sort
+          env.DB.prepare('INSERT INTO roles (id, name, min, modes, bots, sort) VALUES (?, ?, ?, ?, ?, ?)').bind(
+            r.id, r.name, r.min, r.modes.join(','), r.bots.join('\n'), r.sort
           )
         ),
       ]);

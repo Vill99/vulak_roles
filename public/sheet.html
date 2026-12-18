@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vulak Sheet</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%9A%94%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <nav class="nav"><a href="/">Sign up</a><a href="/sheet" aria-current="page">Sheet</a><a href="/admin">Admin</a></nav>
+    <h1><span>Vulak</span> Sheet</h1>
+    <p>Who is filling each role right now. This changes as people sign up, so refresh before the engage.</p>
+  </header>
+
+  <main>
+    <section class="panel sheet-tools">
+      <div id="summary" class="needs-summary" style="margin:0"></div>
+      <div class="row-flex">
+        <span id="updated" class="muted" style="font-size:13px"></span>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+    </section>
+    <p id="mine" class="msg"></p>
+
+    <div id="grid" class="sheet-grid"></div>
+
+    <section id="bench-panel" class="panel hidden" style="margin-top:16px">
+      <h2>Signed up, not placed</h2>
+      <p class="hint">These players' roles are already full. They'll move in if a spot opens up.</p>
+      <p id="bench"></p>
+    </section>
+  </main>
+
+  <script src="/sheet.js" type="module"></script>
+</body>
+</html>

@@ -29,6 +29,10 @@ header.top {
   max-width: 1100px;
   margin: 0 auto;
 }
+.nav { display: flex; gap: 4px; margin-bottom: 10px; }
+.nav a { color: var(--muted); text-decoration: none; padding: 5px 12px; border-radius: 999px; border: 1px solid transparent; font-size: 14px; }
+.nav a:hover { color: var(--text); border-color: var(--line); }
+.nav a[aria-current=page] { color: var(--accent-ink); background: var(--accent); font-weight: 700; }
 header.top h1 { margin: 0; font-size: 22px; letter-spacing: .02em; }
 header.top h1 span { color: var(--accent); }
 header.top p { margin: 4px 0 0; color: var(--muted); }
@@ -205,3 +209,28 @@ h3.sub { font-size: 14px; margin: 14px 0 4px; color: var(--muted); }
 .role-edit select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
 tr.empty-slot td { color: var(--muted); }
 tr.empty-slot td:nth-child(2) { color: var(--bad); }
+
+/* ---------- toon names ---------- */
+.role { flex-wrap: wrap; }
+.role .toon { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding-left: 60px; font-size: 13px; color: var(--muted); }
+.role .toon input { flex: 1; padding: 6px 9px; font-size: 14px; }
+.role .toon input.missing { border-color: var(--bad); }
+.role .acts { display: flex; gap: 4px; flex-shrink: 0; }
+@media (max-width: 760px) { .role .toon { padding-left: 4px; } }
+/* Phones: in the ranked list, put Me/Bot on its own line so the buttons fit. */
+@media (max-width: 480px) {
+  #picked .role .modes { order: 5; flex-basis: 100%; padding-left: 4px; }
+  #picked .role .toon { order: 6; }
+}
+
+/* ---------- sheet ---------- */
+.sheet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-top: 16px; }
+.sheet-role h2 { display: flex; justify-content: space-between; align-items: baseline; }
+.sheet-role h2 .count { font-size: 13px; font-weight: 600; }
+.sheet-role table td { padding: 5px 6px; font-size: 14px; }
+.sheet-role td.n { color: var(--muted); width: 34px; font-variant-numeric: tabular-nums; }
+.sheet-role tr.open td { color: var(--muted); font-style: italic; }
+.sheet-role tr.mine td { background: rgba(217, 164, 65, .12); }
+.who-toon { color: var(--me); }
+.who-bot { color: var(--bot); }
+.sheet-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }

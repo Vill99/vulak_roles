@@ -3,11 +3,15 @@
 // 1. Build an ordered list of slots: the critical steps, then every role topped up
 //    to its minimum, then the extra steps. A step "Cleric up to 10" adds Cleric
 //    slots #1..#10 (minus any already added earlier).
-// 2. Fill slots in that order with augmenting paths (Kuhn's algorithm). A later
-//    slot may move already-placed players around, but a filled slot never ends up
-//    empty, so the set of filled slots is the best possible in priority order.
-// 3. Swap pairs of placed players when both like the swapped roles better overall,
-//    so people get higher-ranked choices without changing which slots are filled.
+// 2. Fill slots in that order as a max-flow problem:
+//      source -> slot -> player -> sink               (player plays their own toon,
+//                                                       or the role has unlimited bots)
+//      source -> slot -> bot pool (cap = #bots) -> player -> sink   (player plays a named bot)
+//    Each new slot is kept only if an augmenting path exists. Augmenting can move
+//    already-placed players, but never empties a filled slot, so the filled set is
+//    the best possible in priority order.
+// 3. Swap pairs of placed players when both like the swapped roles better overall.
+// 4. Hand out specific bot names and number the slots.
 
 export function buildSlots(roles, steps, playerCount) {
   const byId = new Map(roles.map((r) => [r.id, r]));
@@ -30,74 +34,176 @@ export function buildSlots(roles, steps, playerCount) {
   return slots;
 }
 
-export function assign(roles, steps, submissions) {
-  const roleIds = new Set(roles.map((r) => r.id));
-  const players = submissions.map((s) => ({
-    name: s.player,
-    prefs: new Map(s.roles.filter((r) => roleIds.has(r.roleId)).map((r) => [r.roleId, r])),
-  }));
-  const slots = buildSlots(roles, steps, players.length);
-  const slotPlayer = new Array(slots.length).fill(-1);
-  const playerSlot = new Array(players.length).fill(-1);
-  const rank = (p, roleId) => players[p].prefs.get(roleId)?.rank ?? Infinity;
-
-  // Candidates for each role, most eager first.
-  const cands = new Map();
-  for (const r of roles) {
-    cands.set(
-      r.id,
-      players.map((_, i) => i).filter((i) => players[i].prefs.has(r.id)).sort((a, b) => rank(a, r.id) - rank(b, r.id))
-    );
+// Small residual graph with DFS augmenting paths.
+class Flow {
+  constructor() { this.adj = []; this.edges = []; }
+  node() { this.adj.push([]); return this.adj.length - 1; }
+  edge(u, v, cap, meta = null) {
+    this.edges.push({ to: v, cap, meta }, { to: u, cap: 0, meta: null });
+    this.adj[u].push(this.edges.length - 2);
+    this.adj[v].push(this.edges.length - 1);
+    return this.edges.length - 2;
   }
-
-  function tryFill(si, seen) {
-    const list = cands.get(slots[si].roleId) || [];
-    // Prefer someone on the bench before moving anyone who is already placed.
-    for (const p of list) {
-      if (seen.has(p) || playerSlot[p] !== -1) continue;
-      seen.add(p);
-      slotPlayer[si] = p;
-      playerSlot[p] = si;
-      return true;
-    }
-    for (const p of list) {
-      if (seen.has(p)) continue;
-      seen.add(p);
-      if (tryFill(playerSlot[p], seen)) {
-        slotPlayer[si] = p;
-        playerSlot[p] = si;
+  augment(u, t, seen, order) {
+    if (u === t) return true;
+    seen.add(u);
+    for (const e of order(u, this.adj[u])) {
+      const ed = this.edges[e];
+      if (ed.cap > 0 && !seen.has(ed.to) && this.augment(ed.to, t, seen, order)) {
+        ed.cap -= 1;
+        this.edges[e ^ 1].cap += 1;
         return true;
       }
     }
     return false;
   }
+  flowOn(e) { return this.edges[e ^ 1].cap; }
+}
 
-  for (let si = 0; si < slots.length; si++) tryFill(si, new Set());
+export function assign(roles, steps, submissions) {
+  const roleById = new Map(roles.map((r) => [r.id, r]));
+  const players = submissions.map((s) => ({
+    name: s.player,
+    prefs: new Map(s.roles.filter((r) => roleById.has(r.roleId)).map((r) => [r.roleId, r])),
+  }));
+  const slots = buildSlots(roles, steps, players.length);
+  const botNames = (r) => roleById.get(r)?.bots || [];
+  const capped = (r) => botNames(r).length > 0;
+  const accepts = (p, r, mode) => !!players[p].prefs.get(r)?.modes.includes(mode);
+  const rank = (p, r) => players[p].prefs.get(r)?.rank ?? Infinity;
 
-  // Improve preferences with pairwise swaps (same slots stay filled).
+  // ---- build the network ----
+  const g = new Flow();
+  const S = g.node(), T = g.node();
+  const pNode = players.map(() => g.node());
+  const pSink = pNode.map((n) => g.edge(n, T, 1));
+
+  const pool = new Map(); // roleId -> pool entry node
+  for (const r of roles) {
+    if (!capped(r.id)) continue;
+    const inN = g.node(), outN = g.node();
+    g.edge(inN, outN, botNames(r.id).length);
+    players.forEach((_, p) => { if (accepts(p, r.id, 'bot')) g.edge(outN, pNode[p], 1, { kind: 'bot', roleId: r.id, p }); });
+    pool.set(r.id, inN);
+  }
+
+  const slotNode = slots.map((s) => {
+    const n = g.node();
+    players.forEach((_, p) => {
+      // Capped roles: direct edge only for own toon. Uncapped: any accepted mode.
+      const ok = capped(s.roleId) ? accepts(p, s.roleId, 'me') : players[p].prefs.has(s.roleId);
+      if (ok) g.edge(n, pNode[p], 1, { kind: 'direct', p });
+    });
+    if (pool.has(s.roleId)) g.edge(n, pool.get(s.roleId), 1, { kind: 'pool' });
+    return n;
+  });
+  const slotOfNode = new Map(slotNode.map((n, i) => [n, i]));
+
+  // From a slot: bench players first, then by how highly they ranked the role; bot pool last.
+  const isFree = (p) => g.edges[pSink[p]].cap > 0;
+  const order = (u, edges) => {
+    const si = slotOfNode.get(u);
+    if (si === undefined) return edges;
+    const r = slots[si].roleId;
+    const key = (e) => {
+      const m = g.edges[e].meta;
+      if (!m) return [3, 0];
+      if (m.kind === 'pool') return [2, 0];
+      return [isFree(m.p) ? 0 : 1, rank(m.p, r)];
+    };
+    return [...edges].sort((a, b) => { const ka = key(a), kb = key(b); return ka[0] - kb[0] || ka[1] - kb[1]; });
+  };
+
+  const slotSrc = slotNode.map((n) => g.edge(S, n, 0));
+  for (let si = 0; si < slots.length; si++) {
+    g.edges[slotSrc[si]].cap = 1;
+    if (!g.augment(S, T, new Set(), order)) g.edges[slotSrc[si]].cap = 0;
+  }
+
+  // ---- read the flow back: player -> {roleId, mode} ----
+  const placed = new Array(players.length).fill(null);
+  g.edges.forEach((ed, e) => {
+    const m = ed.meta;
+    if (!m || m.kind === 'pool' || g.flowOn(e) === 0) return;
+    if (m.kind === 'bot') placed[m.p] = { roleId: m.roleId, mode: 'bot' };
+  });
+  slotNode.forEach((n, si) => {
+    for (const e of g.adj[n]) {
+      const m = g.edges[e].meta;
+      if (m?.kind === 'direct' && g.flowOn(e) > 0) {
+        const r = slots[si].roleId;
+        placed[m.p] = { roleId: r, mode: accepts(m.p, r, 'me') ? 'me' : 'bot' };
+      }
+    }
+  });
+
+  // ---- bot bookkeeping ----
+  const botUse = new Map();
+  const freeBots = (r) => (capped(r) ? botNames(r).length - (botUse.get(r) || 0) : Infinity);
+  const use = (r, d) => botUse.set(r, (botUse.get(r) || 0) + d);
+  placed.forEach((pl, p) => {
+    if (!pl) return;
+    // Someone who'll play either way uses their own toon and frees the bot.
+    if (pl.mode === 'bot' && accepts(p, pl.roleId, 'me')) pl.mode = 'me';
+    if (pl.mode === 'bot') use(pl.roleId, 1);
+  });
+  const modeFor = (p, r) => (accepts(p, r, 'me') ? 'me' : accepts(p, r, 'bot') && freeBots(r) > 0 ? 'bot' : null);
+
+  // ---- preference swaps (same roles stay filled) ----
   for (let pass = 0, changed = true; changed && pass < 50; pass++) {
     changed = false;
     for (let a = 0; a < players.length; a++) {
       for (let b = a + 1; b < players.length; b++) {
-        const sa = playerSlot[a], sb = playerSlot[b];
-        if (sa === -1 || sb === -1) continue;
-        const ra = slots[sa].roleId, rb = slots[sb].roleId;
-        if (ra === rb || !players[a].prefs.has(rb) || !players[b].prefs.has(ra)) continue;
-        if (rank(a, rb) + rank(b, ra) < rank(a, ra) + rank(b, rb)) {
-          playerSlot[a] = sb; playerSlot[b] = sa;
-          slotPlayer[sa] = b; slotPlayer[sb] = a;
+        const A = placed[a], B = placed[b];
+        if (!A || !B || A.roleId === B.roleId) continue;
+        if (!players[a].prefs.has(B.roleId) || !players[b].prefs.has(A.roleId)) continue;
+        if (rank(a, B.roleId) + rank(b, A.roleId) >= rank(a, A.roleId) + rank(b, B.roleId)) continue;
+        // Release their bots, then see whether both can take the other's role.
+        if (A.mode === 'bot') use(A.roleId, -1);
+        if (B.mode === 'bot') use(B.roleId, -1);
+        const ma = modeFor(a, B.roleId);
+        if (ma === 'bot') use(B.roleId, 1);
+        const mb = ma && modeFor(b, A.roleId);
+        if (ma && mb) {
+          if (mb === 'bot') use(A.roleId, 1);
+          placed[a] = { roleId: B.roleId, mode: ma };
+          placed[b] = { roleId: A.roleId, mode: mb };
           changed = true;
+        } else {
+          if (ma === 'bot') use(B.roleId, -1);
+          if (A.mode === 'bot') use(A.roleId, 1);
+          if (B.mode === 'bot') use(B.roleId, 1);
         }
       }
     }
   }
 
-  const out = slots.map((s, i) => {
-    const p = slotPlayer[i];
-    if (p === -1) return { ...s, player: null };
-    const pref = players[p].prefs.get(s.roleId);
-    return { ...s, player: players[p].name, rank: pref.rank, modes: pref.modes };
+  // ---- number slots and hand out bot names ----
+  const filledByRole = new Map(); // roleId -> filled slot indices
+  slotSrc.forEach((e, si) => {
+    if (g.flowOn(e) === 0) return;
+    const r = slots[si].roleId;
+    if (!filledByRole.has(r)) filledByRole.set(r, []);
+    filledByRole.get(r).push(si);
   });
+  const out = slots.map((s) => ({ ...s, player: null }));
+  for (const [r, sis] of filledByRole) {
+    const who = players.map((_, p) => p).filter((p) => placed[p]?.roleId === r).sort((x, y) => rank(x, r) - rank(y, r));
+    const names = [...botNames(r)];
+    sis.sort((x, y) => slots[x].n - slots[y].n).forEach((si, k) => {
+      const p = who[k];
+      if (p === undefined) return;
+      const pref = players[p].prefs.get(r);
+      const mode = placed[p].mode;
+      Object.assign(out[si], {
+        player: players[p].name,
+        rank: pref.rank,
+        mode,
+        toon: mode === 'me' ? pref.toon || null : null,
+        bot: mode === 'bot' ? names.shift() ?? null : null,
+      });
+    });
+  }
 
   const count = (pred) => {
     const list = out.filter(pred);
@@ -112,7 +218,7 @@ export function assign(roles, steps, submissions) {
 
   return {
     slots: out,
-    bench: players.filter((_, i) => playerSlot[i] === -1).map((p) => p.name),
+    bench: players.filter((_, p) => !placed[p]).map((p) => p.name),
     summary,
   };
 }

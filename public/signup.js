@@ -9,7 +9,9 @@ const loadedEl = $('#loaded');
 
 let roles = [];             // [{id, name, min, modes:['me','bot']}] in admin order
 const poolModes = new Map(); // roleId -> Set of ticked modes while the role sits in the pool
-let picked = [];            // [{roleId, modes:Set}] in preference order
+let picked = [];            // [{roleId, modes:Set, toon}] in preference order
+let hasSubmission = false;  // the current name already has a saved signup
+const toons = JSON.parse(localStorage.getItem('vulak-toons') || '{}'); // roleId -> last toon name typed
 
 const roleById = (id) => roles.find((r) => r.id === id);
 const defaultModes = (role) => new Set([role.modes.includes('me') ? 'me' : 'bot']);
@@ -57,7 +59,7 @@ function button(text, title, onClick, cls = 'icon') {
   return b;
 }
 
-function roleRow(role, { rank, modes, inPicked }) {
+function roleRow(role, { rank, modes, inPicked, entry }) {
   const li = document.createElement('li');
   li.className = 'role';
   li.dataset.id = role.id;
@@ -83,15 +85,36 @@ function roleRow(role, { rank, modes, inPicked }) {
     s.textContent = 'Shared character';
     name.append(s);
   }
-  li.append(name, modeToggles(role, modes));
+  li.append(name, modeToggles(role, modes, inPicked ? render : null));
 
   if (inPicked) {
     const i = rank - 1;
-    li.append(
+    const acts = document.createElement('span');
+    acts.className = 'acts';
+    acts.append(
       button('↑', `Move ${role.name} up`, () => move(i, i - 1)),
       button('↓', `Move ${role.name} down`, () => move(i, i + 1)),
       button('×', `Remove ${role.name}`, () => unpick(role.id)),
     );
+    li.append(acts);
+    if (modes.has('me')) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 40;
+      input.value = entry.toon || '';
+      input.placeholder = `Your ${role.name} toon's name`;
+      input.setAttribute('aria-label', `Toon name for ${role.name}`);
+      input.addEventListener('input', () => {
+        entry.toon = input.value;
+        input.classList.remove('missing');
+        toons[role.id] = input.value.trim();
+        localStorage.setItem('vulak-toons', JSON.stringify(toons));
+      });
+      const wrap = document.createElement('label');
+      wrap.className = 'toon';
+      wrap.append('Toon', input);
+      li.append(wrap);
+    }
   } else {
     li.append(button('+', `Add ${role.name}`, () => pick(role.id, picked.length)));
   }
@@ -112,7 +135,7 @@ function render() {
 
   pickedEl.replaceChildren();
   picked.forEach((p, i) => {
-    pickedEl.append(roleRow(roleById(p.roleId), { rank: i + 1, modes: p.modes, inPicked: true }));
+    pickedEl.append(roleRow(roleById(p.roleId), { rank: i + 1, modes: p.modes, inPicked: true, entry: p }));
   });
   if (!picked.length) pickedEl.append(emptyNote('Drag roles here, your favourite at the top.'));
 }
@@ -132,7 +155,7 @@ function pick(roleId, index) {
     [entry] = picked.splice(existing, 1);
     if (existing < index) index--;
   } else {
-    entry = { roleId, modes: new Set(poolModes.get(roleId) || defaultModes(roleById(roleId))) };
+    entry = { roleId, modes: new Set(poolModes.get(roleId) || defaultModes(roleById(roleId))), toon: toons[roleId] || '' };
   }
   picked.splice(Math.max(0, Math.min(index, picked.length)), 0, entry);
   render();
@@ -297,6 +320,7 @@ function applySubmission(sub) {
     .map((r) => ({
       roleId: r.roleId,
       modes: new Set((r.modes || []).filter((m) => roleById(r.roleId).modes.includes(m))),
+      toon: r.toon || toons[r.roleId] || '',
     }))
     .map((p) => (p.modes.size ? p : { ...p, modes: defaultModes(roleById(p.roleId)) }));
   render();
@@ -305,11 +329,13 @@ function applySubmission(sub) {
 async function checkExisting() {
   const name = playerEl.value.trim();
   loadedEl.textContent = '';
+  setHasSubmission(false);
   if (!name) return;
   localStorage.setItem('vulak-player', name);
   try {
     const { submission } = await api('/api/submission?player=' + encodeURIComponent(name));
     if (!submission) return;
+    setHasSubmission(true);
     const when = new Date(submission.updatedAt).toLocaleString();
     if (!picked.length) {
       applySubmission(submission);
@@ -324,6 +350,12 @@ async function submit() {
   const player = playerEl.value.trim();
   if (!player) { setStatus('Enter your name first.', 'error'); playerEl.focus(); return; }
   if (!picked.length) { setStatus('Add at least one role.', 'error'); return; }
+  const missing = picked.filter((p) => p.modes.has('me') && !String(p.toon || '').trim());
+  if (missing.length) {
+    pickedEl.querySelectorAll('.toon input').forEach((i) => { if (!i.value.trim()) i.classList.add('missing'); });
+    setStatus(`Enter your toon name for ${missing.map((p) => roleById(p.roleId).name).join(', ')}.`, 'error');
+    return;
+  }
   const btn = $('#submit');
   btn.disabled = true;
   setStatus('Saving…');
@@ -333,10 +365,11 @@ async function submit() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         player,
-        roles: picked.map((p) => ({ roleId: p.roleId, modes: [...p.modes] })),
+        roles: picked.map((p) => ({ roleId: p.roleId, modes: [...p.modes], toon: p.modes.has('me') ? p.toon.trim() : undefined })),
       }),
     });
     localStorage.setItem('vulak-player', player);
+    setHasSubmission(true);
     setStatus(`Saved ${submission.roles.length} role${submission.roles.length === 1 ? '' : 's'}.`, 'ok');
     $('#out').textContent = JSON.stringify(submission, null, 2);
     $('#result').classList.remove('hidden');
@@ -346,6 +379,38 @@ async function submit() {
     setStatus(e.message, 'error');
   } finally {
     btn.disabled = false;
+  }
+}
+
+function setHasSubmission(v) {
+  hasSubmission = v;
+  $('#withdraw').classList.toggle('hidden', !v);
+}
+
+// Two clicks so a stray tap doesn't wipe a signup.
+async function withdraw() {
+  const btn = $('#withdraw');
+  if (!btn.classList.contains('armed')) {
+    btn.classList.add('armed');
+    btn.textContent = 'Click again to remove your signup';
+    btn._t = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = 'Remove me from all roles'; }, 4000);
+    return;
+  }
+  clearTimeout(btn._t);
+  btn.classList.remove('armed');
+  btn.textContent = 'Remove me from all roles';
+  const player = playerEl.value.trim();
+  try {
+    await api('/api/submission?player=' + encodeURIComponent(player), { method: 'DELETE' });
+    picked = [];
+    render();
+    setHasSubmission(false);
+    loadedEl.textContent = '';
+    $('#result').classList.add('hidden');
+    setStatus(`Removed ${player} from all roles. You can sign up again any time.`, 'ok');
+    loadNeeds();
+  } catch (e) {
+    setStatus(e.message, 'error');
   }
 }
 
@@ -360,6 +425,7 @@ async function init() {
   playerEl.value = localStorage.getItem('vulak-player') || '';
   playerEl.addEventListener('change', checkExisting);
   $('#submit').addEventListener('click', submit);
+  $('#withdraw').addEventListener('click', withdraw);
   if (playerEl.value) checkExisting();
   loadNeeds();
   setInterval(() => { if (!document.hidden) loadNeeds(); }, 30000);
