@@ -24,8 +24,24 @@
       <p id="login-msg" class="msg error"></p>
     </section>
 
-    <div id="app" class="stack hidden">
-      <section class="panel">
+    <div id="app" class="hidden">
+      <div class="tab-bar">
+        <nav id="tabs" class="tabs" aria-label="Admin pages">
+          <a href="#/roster">Roster</a>
+          <a href="#/signups">Sign-ups per role</a>
+          <a href="#/submissions">Submissions</a>
+          <a href="#/priority">Priority order</a>
+          <a href="#/roles">Roles</a>
+          <a href="#/templates">Templates</a>
+          <a href="#/groups">Group Editor</a>
+        </nav>
+        <div class="row-flex">
+          <span id="refreshed" class="muted" style="font-size:13px"></span>
+          <button id="refresh" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <section class="panel" data-tab="roster">
         <h2>Roster <span id="roster-summary" class="muted" style="font-weight:400;font-size:14px"></span></h2>
         <p class="hint">Who the system would put where right now. It fills slots in priority order, moving people around if that fills more, then swaps people towards their higher-ranked choices. Updates with every submission.</p>
         <table>
@@ -35,31 +51,35 @@
         <p id="bench" class="msg muted"></p>
       </section>
 
-      <section class="panel">
-        <div class="row-flex" style="justify-content:space-between">
-          <h2>Sign-ups per role</h2>
-          <div class="row-flex">
-            <span id="refreshed" class="muted" style="font-size:13px"></span>
-            <button id="refresh" type="button">Refresh</button>
-          </div>
-        </div>
-        <p class="hint">How many players offered each role, against its minimum. A player counts once for every role they listed, so this shows interest; the roster above shows actual placement.</p>
+      <section class="panel" data-tab="signups">
+        <h2>Sign-ups per role</h2>
+        <p class="hint">How many players offered each role, against its minimum. A player counts once for every role they listed, so this shows interest; the Roster tab shows actual placement.</p>
         <table>
           <thead><tr><th>Role</th><th class="num">Min</th><th class="num">Me</th><th class="num">Bot</th><th class="num">Either</th><th class="num">Total</th></tr></thead>
           <tbody id="coverage"></tbody>
         </table>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-tab="submissions">
+        <div class="row-flex" style="justify-content:space-between">
+          <h2>Submissions <span id="sub-count" class="muted"></span></h2>
+          <div class="row-flex">
+            <button id="download" type="button">Download JSON</button>
+            <button id="reset-all" type="button" class="danger">Reset all submissions</button>
+          </div>
+        </div>
+        <p class="hint">Ranked roles per player. Remove one player if they've dropped out, or reset everyone for a new event.</p>
+        <table>
+          <thead><tr><th>Player</th><th>Roles (preference order)</th><th>Updated</th><th></th></tr></thead>
+          <tbody id="subs"></tbody>
+        </table>
+        <p id="subs-msg" class="msg"></p>
+      </section>
+
+      <section class="panel" data-tab="priority">
         <h2>Priority order</h2>
-        <p class="hint">The order slots get filled and shown to players as "most needed". "Up to" means fill that role until it has that many players (blank = no limit). Between the two lists, every role is topped up to its minimum.</p>
-        <h3 class="sub">Critical, can't engage without these</h3>
-        <table class="role-edit"><tbody id="steps-critical"></tbody></table>
-        <button id="add-critical" type="button" style="margin-top:6px">+ Add step</button>
-        <h3 class="sub">Then every role up to its minimum</h3>
-        <h3 class="sub">Beyond the minimum</h3>
-        <table class="role-edit"><tbody id="steps-extra"></tbody></table>
-        <button id="add-extra" type="button" style="margin-top:6px">+ Add step</button>
+        <p class="hint">The order slots get filled and shown to players as "most needed". Drag rows to reorder them. "Up to" means fill that role until it has that many players (blank = no limit). Between the two lists, every role is topped up to its minimum. To keep several orders and switch between them, use <a href="#/templates">Templates</a>.</p>
+        <div id="priority-editor"></div>
         <div class="row-flex" style="margin-top:10px">
           <span style="flex:1"></span>
           <button id="discard-steps" type="button">Discard changes</button>
@@ -68,7 +88,7 @@
         <p id="steps-msg" class="msg"></p>
       </section>
 
-      <section class="panel">
+      <section class="panel" data-tab="roles">
         <h2>Roles</h2>
         <p class="hint">Change names, minimums and whether a role can be filled by a player's own toon (Me), a shared character (Bot) or both. Listing bot names caps how many players can take that role as a bot, and each one is told which bot to play. Add "(proxy)" after a name, like "Matzoball (proxy)", for a bot that only players who ticked "I can use proxy" may get. Changes take effect when you save. Removing a role drops it from everyone's list.</p>
         <table class="role-edit">
@@ -84,20 +104,32 @@
         <p id="roles-msg" class="msg"></p>
       </section>
 
-      <section class="panel">
-        <div class="row-flex" style="justify-content:space-between">
-          <h2>Submissions <span id="sub-count" class="muted"></span></h2>
-          <div class="row-flex">
-            <button id="download" type="button">Download JSON</button>
-            <button id="reset-all" type="button" class="danger">Reset all submissions</button>
+      <div class="stack" data-tab="templates">
+        <section class="panel">
+          <h2>Saved templates</h2>
+          <p class="hint">Saved priority orders. Use replaces the live priority order straight away and refigures everyone's assignment. Star the important ones, and drag to sort the list.</p>
+          <ol id="templates" class="list" aria-label="Saved templates"></ol>
+          <p id="templates-msg" class="msg"></p>
+        </section>
+        <section class="panel" id="template-panel">
+          <h2 id="template-title">New template</h2>
+          <p class="hint">Saving here only changes the template. The live order stays as it is until you press Use.</p>
+          <label class="field" for="template-name">Template name</label>
+          <input id="template-name" type="text" maxlength="60" placeholder="e.g. Low turnout" style="width:100%;max-width:360px">
+          <div id="template-editor"></div>
+          <div class="row-flex" style="margin-top:10px">
+            <button id="template-from-live" type="button">Copy the live priority order</button>
+            <span style="flex:1"></span>
+            <button id="template-cancel" type="button">Discard changes</button>
+            <button id="template-save" type="button" class="primary">Save template</button>
           </div>
-        </div>
-        <p class="hint">Ranked roles per player. Remove one player if they've dropped out, or reset everyone for a new event.</p>
-        <table>
-          <thead><tr><th>Player</th><th>Roles (preference order)</th><th>Updated</th><th></th></tr></thead>
-          <tbody id="subs"></tbody>
-        </table>
-        <p id="subs-msg" class="msg"></p>
+          <p id="template-msg" class="msg"></p>
+        </section>
+      </div>
+
+      <section class="panel" data-tab="groups">
+        <h2>Group Editor</h2>
+        <p class="hint">Not built yet. This is where raid groups will be arranged.</p>
       </section>
     </div>
   </main>

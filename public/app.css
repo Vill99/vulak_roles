@@ -237,3 +237,29 @@ tr.empty-slot td:nth-child(2) { color: var(--bad); }
 .who-bot { color: var(--bot); }
 .sheet-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 input:disabled { opacity: .35; cursor: not-allowed; }
+
+/* ---------- admin tabs ---------- */
+.tab-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; flex-wrap: wrap; }
+.tabs a { color: var(--muted); text-decoration: none; padding: 9px 12px; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 14px; }
+.tabs a:hover { color: var(--text); }
+.tabs a[aria-current=page] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.tabs a.unsaved::after { content: ' •'; color: var(--accent); }
+.panel .hint a { color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+
+/* ---------- step and template rows ---------- */
+button.grip { background: none; border: 0; }
+.steps { min-height: 60px; }
+.steps .empty { padding: 14px 8px; }
+.steps .role, .role.floating { flex-wrap: wrap; }
+.role select, .role input[type=number] { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; }
+.role select { min-width: 150px; }
+.role input[type=number] { width: 92px; }
+.up-to { color: var(--muted); white-space: nowrap; }
+.role button.star { background: none; border: 0; font-size: 18px; color: var(--muted); }
+.role button.star.on { color: var(--accent); }
+.role .acts { align-items: center; flex-wrap: wrap; }
+.role .acts button { padding: 5px 10px; font-size: 14px; }
+.pill.in-use { border-color: var(--good); color: var(--good); margin: 0 6px 0 0; }
+@media (max-width: 480px) { #templates .role .acts { flex-basis: 100%; } }
