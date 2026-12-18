@@ -126,10 +126,9 @@ function renderRoles() {
 async function saveRoles() {
   try {
     const { roles } = await api('/api/admin/roles', { method: 'PUT', body: JSON.stringify({ roles: draftRoles }) });
-    state.roles = roles;
     resetDraft();
-    renderCoverage();
-    renderSubs();
+    rolesDirty = false;
+    await load();
     msg('#roles-msg', 'Saved. Players see the new roles when they reload the signup page.', 'ok');
   } catch (e) {
     msg('#roles-msg', e.message, 'error');
@@ -140,6 +139,107 @@ function resetDraft() {
   draftRoles = structuredClone(state.roles);
   setDirty(false);
   renderRoles();
+}
+
+// ---------- roster ----------
+const TIER_LABEL = { critical: 'Critical', minimum: 'Minimum', extra: 'Extra' };
+const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+
+function renderRoster() {
+  const { slots, bench, summary } = state.assignment;
+  const tbody = $('#roster');
+  tbody.replaceChildren();
+  let shownOpenUnlimited = new Set();
+  for (const s of slots) {
+    // Open-ended steps (like DPS) show their filled slots plus one open one.
+    if (s.unlimited && !s.player) {
+      if (shownOpenUnlimited.has(s.roleId)) continue;
+      shownOpenUnlimited.add(s.roleId);
+    }
+    const tier = el('span', { className: 'tier ' + s.tier, textContent: TIER_LABEL[s.tier] });
+    tbody.append(el('tr', { className: s.player ? '' : 'empty-slot' },
+      el('td', {}, tier, `${ordinal(s.n)} ${s.role}`),
+      el('td', { textContent: s.player || 'Open', style: 'font-weight:600' }),
+      el('td', { textContent: s.player ? `#${s.rank}` : '' }),
+      el('td', { textContent: s.player ? s.modes.join('/') : '' }),
+    ));
+  }
+  const pct = (x) => `${x.filled}/${x.total}`;
+  $('#roster-summary').textContent = `Critical ${pct(summary.critical)} · Minimum engage ${pct(summary.minimum)} · Extras ${pct(summary.extra)}`;
+  $('#bench').textContent = bench.length ? `Not placed (${bench.length}): ${bench.join(', ')}` : '';
+}
+
+// ---------- priority editor ----------
+let draftSteps = [];
+let stepsDirty = false;
+
+function setStepsDirty(v) {
+  stepsDirty = v;
+  $('#save-steps').disabled = !v;
+  $('#discard-steps').disabled = !v;
+  if (v) msg('#steps-msg', 'Unsaved changes', 'muted');
+}
+
+function resetSteps() {
+  draftSteps = structuredClone(state.steps);
+  setStepsDirty(false);
+  renderSteps();
+}
+
+function renderSteps() {
+  for (const tier of ['critical', 'extra']) {
+    const tbody = $('#steps-' + tier);
+    tbody.replaceChildren();
+    const list = draftSteps.filter((s) => s.tier === tier);
+    list.forEach((st, i) => {
+      const select = el('select', {});
+      for (const r of state.roles) select.append(el('option', { value: r.id, textContent: r.name, selected: r.id === st.roleId }));
+      if (!state.roles.some((r) => r.id === st.roleId)) select.prepend(el('option', { value: st.roleId, textContent: `(removed: ${st.roleId})`, selected: true }));
+      select.onchange = () => { st.roleId = select.value; setStepsDirty(true); };
+      const target = el('input', { type: 'number', min: 1, max: 999, value: st.target ?? '', placeholder: 'no limit' });
+      target.oninput = () => { st.target = target.value === '' ? null : Number(target.value); setStepsDirty(true); };
+      const swap = (j) => {
+        const a = draftSteps.indexOf(list[i]), b = draftSteps.indexOf(list[j]);
+        [draftSteps[a], draftSteps[b]] = [draftSteps[b], draftSteps[a]];
+        setStepsDirty(true); renderSteps();
+      };
+      const up = el('button', { type: 'button', className: 'icon', textContent: '↑', title: 'Move up', disabled: i === 0 });
+      up.onclick = () => swap(i - 1);
+      const down = el('button', { type: 'button', className: 'icon', textContent: '↓', title: 'Move down', disabled: i === list.length - 1 });
+      down.onclick = () => swap(i + 1);
+      const del = el('button', { type: 'button', className: 'icon danger', textContent: '×', title: 'Remove step' });
+      del.onclick = () => { draftSteps.splice(draftSteps.indexOf(st), 1); setStepsDirty(true); renderSteps(); };
+      tbody.append(el('tr', {},
+        el('td', { textContent: i + 1, className: 'muted', style: 'width:28px' }),
+        el('td', {}, select),
+        el('td', {}, el('span', { className: 'muted', textContent: 'up to ' }), target),
+        el('td', { style: 'text-align:right' }, up, down, del),
+      ));
+    });
+  }
+}
+
+function addStep(tier) {
+  const step = { tier, roleId: state.roles[0]?.id, target: 1 };
+  if (tier === 'critical') {
+    // Keep critical steps ahead of extra ones.
+    const firstExtra = draftSteps.findIndex((s) => s.tier === 'extra');
+    draftSteps.splice(firstExtra === -1 ? draftSteps.length : firstExtra, 0, step);
+  } else draftSteps.push(step);
+  setStepsDirty(true);
+  renderSteps();
+}
+
+async function saveSteps() {
+  try {
+    const ordered = [...draftSteps.filter((s) => s.tier === 'critical'), ...draftSteps.filter((s) => s.tier === 'extra')];
+    await api('/api/admin/priorities', { method: 'PUT', body: JSON.stringify({ steps: ordered }) });
+    stepsDirty = false;
+    await load();
+    msg('#steps-msg', 'Saved. The roster and "most needed" list now use this order.', 'ok');
+  } catch (e) {
+    msg('#steps-msg', e.message, 'error');
+  }
 }
 
 // ---------- submissions ----------
@@ -186,6 +286,8 @@ function download() {
 async function load() {
   state = await api('/api/admin/state');
   if (!rolesDirty) resetDraft();
+  if (!stepsDirty) resetSteps();
+  renderRoster();
   renderCoverage();
   renderSubs();
   $('#refreshed').textContent = 'Updated ' + new Date().toLocaleTimeString();
@@ -210,6 +312,10 @@ $('#add-role').onclick = () => { draftRoles.push({ name: '', min: 0, modes: ['me
 $('#save-roles').onclick = saveRoles;
 $('#discard-roles').onclick = () => { resetDraft(); msg('#roles-msg', ''); };
 $('#download').onclick = download;
+$('#add-critical').onclick = () => addStep('critical');
+$('#add-extra').onclick = () => addStep('extra');
+$('#save-steps').onclick = saveSteps;
+$('#discard-steps').onclick = () => { resetSteps(); msg('#steps-msg', ''); };
 $('#reset-all').onclick = () => armed($('#reset-all'), 'Click again to delete every submission', async () => {
   try {
     const { cleared } = await api('/api/admin/submissions', { method: 'DELETE' });

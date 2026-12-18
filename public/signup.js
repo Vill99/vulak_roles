@@ -250,6 +250,39 @@ function onCancel() {
   render();
 }
 
+// ---------- most needed ----------
+const TIER_LABEL = { critical: 'Critical', minimum: 'Minimum', extra: 'Extra' };
+const ordinal = (n) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+
+async function loadNeeds() {
+  let data;
+  try { data = await api('/api/needs'); } catch { return; }
+  const { summary, next } = data;
+  const chip = (label, { filled, total }) => {
+    const c = document.createElement('span');
+    c.className = 'tier-chip' + (filled >= total ? ' done' : '');
+    c.append(label + ' ');
+    const b = document.createElement('b');
+    b.textContent = `${filled}/${total}`;
+    c.append(b);
+    return c;
+  };
+  const chips = [chip('Critical', summary.critical), chip('Minimum engage', summary.minimum)];
+  if (summary.extra.total) chips.push(chip('Extras', summary.extra));
+  $('#needs-summary').replaceChildren(...chips);
+
+  $('#needs-list').replaceChildren(...next.map((s) => {
+    const li = document.createElement('li');
+    const t = document.createElement('span');
+    t.className = 'tier ' + s.tier;
+    t.textContent = TIER_LABEL[s.tier];
+    li.append(t, s.unlimited ? `${s.role} (any number)` : `${ordinal(s.n)} ${s.role}`);
+    return li;
+  }));
+  if (!next.length) $('#needs-list').replaceChildren(Object.assign(document.createElement('li'), { textContent: 'Every slot is covered.' }));
+  $('#needs').classList.remove('hidden');
+}
+
 // ---------- loading and submitting ----------
 async function api(path, opts) {
   const res = await fetch(path, opts);
@@ -308,6 +341,7 @@ async function submit() {
     $('#out').textContent = JSON.stringify(submission, null, 2);
     $('#result').classList.remove('hidden');
     console.log('Vulak submission', submission);
+    loadNeeds();
   } catch (e) {
     setStatus(e.message, 'error');
   } finally {
@@ -327,6 +361,8 @@ async function init() {
   playerEl.addEventListener('change', checkExisting);
   $('#submit').addEventListener('click', submit);
   if (playerEl.value) checkExisting();
+  loadNeeds();
+  setInterval(() => { if (!document.hidden) loadNeeds(); }, 30000);
 }
 
 init();

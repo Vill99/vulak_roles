@@ -1,7 +1,10 @@
 // Vulak Role Generator API. Static pages in /public are served by Workers Assets;
 // only /api/* reaches this code.
 
+import { assign, needs } from './assign.js';
+
 const MODES = ['me', 'bot'];
+const TIERS = ['critical', 'extra'];
 const MAX_NAME = 40;
 
 export default {
@@ -48,6 +51,35 @@ const slug = (s) =>
 async function getRoles(env) {
   const { results } = await env.DB.prepare('SELECT id, name, min, modes FROM roles ORDER BY sort, name').all();
   return results.map((r) => ({ ...r, modes: r.modes.split(',').filter(Boolean) }));
+}
+
+async function getSteps(env) {
+  const { results } = await env.DB.prepare('SELECT tier, role_id, target FROM priority_steps ORDER BY sort').all();
+  return results.map((r) => ({ tier: r.tier, roleId: r.role_id, target: r.target }));
+}
+
+async function getSubmissions(env) {
+  const { results } = await env.DB.prepare('SELECT * FROM submissions ORDER BY submitted_at').all();
+  return results.map(rowToSubmission);
+}
+
+async function currentAssignment(env) {
+  const [roles, steps, submissions] = await Promise.all([getRoles(env), getSteps(env), getSubmissions(env)]);
+  return { roles, steps, submissions, assignment: assign(roles, steps, submissions) };
+}
+
+// Validate the admin's priority list.
+function cleanSteps(steps, roles) {
+  if (!Array.isArray(steps)) throw new HttpError(400, 'steps must be a list');
+  const ids = new Set(roles.map((r) => r.id));
+  return steps.map((st) => {
+    if (!TIERS.includes(st?.tier)) throw new HttpError(400, `Unknown tier: ${st?.tier}`);
+    if (!ids.has(st.roleId)) throw new HttpError(400, `Unknown role: ${st.roleId}`);
+    const blank = st.target === null || st.target === undefined || st.target === '';
+    const target = blank ? null : parseInt(st.target, 10);
+    if (!blank && !(target >= 1 && target <= 999)) throw new HttpError(400, '"Up to" must be a number from 1 to 999, or blank for no limit');
+    return { tier: st.tier, roleId: st.roleId, target };
+  });
 }
 
 function rowToSubmission(row) {
@@ -117,6 +149,11 @@ async function route(request, env, url, path) {
     return json({ roles: await getRoles(env) });
   }
 
+  if (method === 'GET' && path === '/api/needs') {
+    const { assignment } = await currentAssignment(env);
+    return json(needs(assignment));
+  }
+
   if (method === 'GET' && path === '/api/submission') {
     const key = playerKey(url.searchParams.get('player') || '');
     const row = key && (await env.DB.prepare('SELECT * FROM submissions WHERE player_key = ?').bind(key).first());
@@ -145,11 +182,20 @@ async function route(request, env, url, path) {
     if (!(await isAdmin(request, env))) throw new HttpError(401, 'Wrong admin password');
 
     if (method === 'GET' && path === '/api/admin/state') {
-      const [roles, subs] = await Promise.all([
-        getRoles(env),
-        env.DB.prepare('SELECT * FROM submissions ORDER BY submitted_at').all(),
+      return json(await currentAssignment(env));
+    }
+
+    if (method === 'PUT' && path === '/api/admin/priorities') {
+      const steps = cleanSteps((await readJson(request)).steps, await getRoles(env));
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM priority_steps'),
+        ...steps.map((st, i) =>
+          env.DB.prepare('INSERT INTO priority_steps (sort, tier, role_id, target) VALUES (?, ?, ?, ?)').bind(
+            i + 1, st.tier, st.roleId, st.target
+          )
+        ),
       ]);
-      return json({ roles, submissions: subs.results.map(rowToSubmission) });
+      return json({ steps: await getSteps(env) });
     }
 
     if (method === 'PUT' && path === '/api/admin/roles') {

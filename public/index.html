@@ -14,13 +14,19 @@
   </header>
 
   <main>
-    <section class="panel">
-      <label class="field" for="player">Your name</label>
-      <div class="row-flex">
-        <input id="player" type="text" maxlength="40" autocomplete="nickname" placeholder="Main character name" style="flex:1;min-width:200px">
-      </div>
-      <p id="loaded" class="msg muted"></p>
-    </section>
+    <div class="top-row">
+      <section class="panel name-panel">
+        <label class="field" for="player">Your name</label>
+        <input id="player" type="text" maxlength="40" autocomplete="nickname" placeholder="Main character name">
+        <p id="loaded" class="msg muted small"></p>
+      </section>
+
+      <section id="needs" class="panel needs-panel hidden">
+        <h2>Most needed right now</h2>
+        <div id="needs-summary" class="needs-summary"></div>
+        <ol id="needs-list" class="needs-list"></ol>
+      </section>
+    </div>
 
     <div class="boards">
       <section class="panel">

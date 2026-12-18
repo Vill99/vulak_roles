@@ -26,18 +26,46 @@
 
     <div id="app" class="stack hidden">
       <section class="panel">
+        <h2>Roster <span id="roster-summary" class="muted" style="font-weight:400;font-size:14px"></span></h2>
+        <p class="hint">Who the system would put where right now. It fills slots in priority order, moving people around if that fills more, then swaps people towards their higher-ranked choices. Updates with every submission.</p>
+        <table>
+          <thead><tr><th>Slot</th><th>Player</th><th>Their rank</th><th>Me/Bot</th></tr></thead>
+          <tbody id="roster"></tbody>
+        </table>
+        <p id="bench" class="msg muted"></p>
+      </section>
+
+      <section class="panel">
         <div class="row-flex" style="justify-content:space-between">
-          <h2>Coverage</h2>
+          <h2>Sign-ups per role</h2>
           <div class="row-flex">
             <span id="refreshed" class="muted" style="font-size:13px"></span>
             <button id="refresh" type="button">Refresh</button>
           </div>
         </div>
-        <p class="hint">How many players offered each role, against the minimum needed. A player counts once per role whatever their rank.</p>
+        <p class="hint">How many players offered each role, against its minimum. A player counts once for every role they listed, so this shows interest; the roster above shows actual placement.</p>
         <table>
           <thead><tr><th>Role</th><th class="num">Min</th><th class="num">Me</th><th class="num">Bot</th><th class="num">Either</th><th class="num">Total</th></tr></thead>
           <tbody id="coverage"></tbody>
         </table>
+      </section>
+
+      <section class="panel">
+        <h2>Priority order</h2>
+        <p class="hint">The order slots get filled and shown to players as "most needed". "Up to" means fill that role until it has that many players (blank = no limit). Between the two lists, every role is topped up to its minimum.</p>
+        <h3 class="sub">Critical, can't engage without these</h3>
+        <table class="role-edit"><tbody id="steps-critical"></tbody></table>
+        <button id="add-critical" type="button" style="margin-top:6px">+ Add step</button>
+        <h3 class="sub">Then every role up to its minimum</h3>
+        <h3 class="sub">Beyond the minimum</h3>
+        <table class="role-edit"><tbody id="steps-extra"></tbody></table>
+        <button id="add-extra" type="button" style="margin-top:6px">+ Add step</button>
+        <div class="row-flex" style="margin-top:10px">
+          <span style="flex:1"></span>
+          <button id="discard-steps" type="button">Discard changes</button>
+          <button id="save-steps" type="button" class="primary">Save priority order</button>
+        </div>
+        <p id="steps-msg" class="msg"></p>
       </section>
 
       <section class="panel">
