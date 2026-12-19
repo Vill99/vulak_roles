@@ -1,4 +1,4 @@
-// Admin panel: one tab each for the roster, sign-ups, submissions, priority order, roles and templates.
+// Admin panel: one tab each for the roster, roles, submissions, priority order, role configurator and templates.
 
 import { grip, sortable } from './drag.js';
 import { groupEditor } from './group-editor.js';
