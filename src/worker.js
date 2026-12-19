@@ -2,7 +2,7 @@
 // only /api/* reaches this code.
 
 import { assign, needs } from './assign.js';
-import { GROUPS } from './groups.js';
+import { layoutKey, sheetGroups, usableLayout } from './groups.js';
 import { stepsKey, usableSteps } from './templates.js';
 
 const MODES = ['me', 'bot'];
@@ -69,9 +69,42 @@ async function getSubmissions(env) {
   return results.map(rowToSubmission);
 }
 
-async function getTemplates(env) {
-  const { results } = await env.DB.prepare('SELECT * FROM priority_templates ORDER BY sort, id').all();
-  return results.map((r) => ({ id: r.id, name: r.name, starred: !!r.starred, steps: JSON.parse(r.steps) }));
+// The two kinds of template. `field` is both the column and the name used in the API.
+//   clean   validate what an admin sent and return it as its one fixed string
+//   usable  drop anything belonging to roles that no longer exist
+//   size    how many steps or places it has
+//   apply   statements that make it the live one
+const PRIORITY_TEMPLATES = {
+  table: 'priority_templates', field: 'steps', noun: 'order',
+  clean: (steps, roles) => stepsKey(cleanSteps(steps, roles)),
+  key: stepsKey, usable: usableSteps, size: (steps) => steps.length,
+  apply: replaceSteps,
+};
+const GROUP_TEMPLATES = {
+  table: 'group_templates', field: 'layout', noun: 'layout',
+  clean: (layout, roles) => layoutKey(cleanLayout(layout, roles)),
+  key: layoutKey, usable: usableLayout, size: (layout) => layout.reduce((n, g) => n + g.places.length, 0),
+  apply: (env, layout) => [replaceGroups(env, layout)],
+};
+
+async function getTemplates(env, kind) {
+  const { results } = await env.DB.prepare(`SELECT * FROM ${kind.table} ORDER BY sort, id`).all();
+  return results.map((r) => ({ id: r.id, name: r.name, starred: !!r.starred, [kind.field]: JSON.parse(r[kind.field]) }));
+}
+
+// Templates for the admin page. `active` marks the one that matches what is live.
+async function templatesWithActive(env, kind, roles, live) {
+  const liveKey = kind.key(live);
+  return (await getTemplates(env, kind)).map((t) => ({ ...t, active: kind.key(kind.usable(t[kind.field], roles)) === liveKey }));
+}
+
+async function getGroups(env, roles) {
+  const row = await env.DB.prepare('SELECT layout FROM live_groups WHERE id = 1').first();
+  return usableLayout(row ? JSON.parse(row.layout) : [], roles);
+}
+
+function replaceGroups(env, layout) {
+  return env.DB.prepare('INSERT INTO live_groups (id, layout) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET layout = ?1').bind(layoutKey(layout));
 }
 
 // Statements that replace the live priority order, to run in one batch.
@@ -99,7 +132,7 @@ async function currentSheet(env) {
   return {
     roles: roles.map(({ id, name, min }) => ({ id, name, min })),
     slots,
-    groups: GROUPS,
+    groups: sheetGroups(await getGroups(env, roles)),
     bench: assignment.bench,
     summary: assignment.summary,
     generatedAt: new Date().toISOString(),
@@ -120,8 +153,42 @@ function cleanSteps(steps, roles) {
   });
 }
 
-// Validate a template's name and steps. `id` is the template being changed, if any.
-function cleanTemplate({ name, steps }, templates, roles, id = null) {
+// Validate the admin's raid groups.
+function cleanLayout(groups, roles) {
+  if (!Array.isArray(groups) || !groups.length) throw new HttpError(400, 'Need at least one group');
+  if (groups.length > 20) throw new HttpError(400, 'That is too many groups');
+  const byId = new Map(roles.map((r) => [r.id, r]));
+  const groupOf = new Map(); // "roleId#n" -> index of the group it is in
+  const place = (p) => {
+    if (!byId.has(p?.roleId)) throw new HttpError(400, `Unknown role: ${p?.roleId}`);
+    if (!(Number.isInteger(p.n) && p.n >= 1 && p.n <= 999)) throw new HttpError(400, 'Position numbers go from 1 to 999');
+    return { roleId: p.roleId, n: p.n };
+  };
+  const out = groups.map((g, i) => {
+    if (!Array.isArray(g?.places)) throw new HttpError(400, 'Every group needs a list of places');
+    const places = g.places.map((p) => {
+      const clean = place(p);
+      const key = `${clean.roleId}#${clean.n}`;
+      if (groupOf.has(key)) throw new HttpError(400, `${byId.get(clean.roleId).name} #${clean.n} is in the groups twice`);
+      groupOf.set(key, i);
+      const tag = String(p.tag || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+      if (tag) clean.tag = tag;
+      if (p.coth === 'no') clean.coth = 'no';
+      return clean;
+    });
+    return { start: g.start ? place(g.start) : null, places };
+  });
+  if (!groupOf.size) throw new HttpError(400, 'Put at least one position in a group');
+  out.forEach((g, i) => {
+    if (!g.start) return;
+    const at = groupOf.get(`${g.start.roleId}#${g.start.n}`);
+    if (at === undefined || at === i) throw new HttpError(400, `Group ${i + 1} begins with someone who isn't in another group. Change "Begins once" for that group.`);
+  });
+  return out;
+}
+
+// Validate a template's name and contents. `id` is the template being changed, if any.
+function cleanTemplate(kind, { name, content }, templates, roles, id = null) {
   const others = templates.filter((t) => t.id !== id);
   const out = {};
   if (name !== undefined) {
@@ -130,25 +197,26 @@ function cleanTemplate({ name, steps }, templates, roles, id = null) {
     const taken = others.find((t) => t.name.toLowerCase() === out.name.toLowerCase());
     if (taken) throw new HttpError(409, `There is already a template called "${taken.name}"`);
   }
-  if (steps !== undefined) {
-    out.steps = stepsKey(cleanSteps(steps, roles));
-    if (out.steps === '[]') throw new HttpError(400, 'Add at least one step');
-    const same = others.find((t) => stepsKey(t.steps) === out.steps);
-    if (same) throw new HttpError(409, `This is the same order as the template "${same.name}"`);
+  if (content !== undefined) {
+    out.content = kind.clean(content, roles);
+    if (out.content === '[]') throw new HttpError(400, 'Add at least one step');
+    const same = others.find((t) => kind.key(t[kind.field]) === out.content);
+    if (same) throw new HttpError(409, `This is the same ${kind.noun} as the template "${same.name}"`);
   }
   return out;
 }
 
-async function templateRoute(request, env, method, rest) {
-  const [roles, templates] = await Promise.all([getRoles(env), getTemplates(env)]);
+async function templateRoute(kind, request, env, method, rest) {
+  const { table, field } = kind;
+  const [roles, templates] = await Promise.all([getRoles(env), getTemplates(env, kind)]);
 
   if (method === 'POST' && rest === '') {
     const body = await readJson(request);
-    const t = cleanTemplate({ name: body?.name ?? '', steps: body?.steps ?? [] }, templates, roles);
+    const t = cleanTemplate(kind, { name: body?.name ?? '', content: body?.[field] ?? [] }, templates, roles);
     const row = await env.DB.prepare(
-      `INSERT INTO priority_templates (name, steps, sort)
-       VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM priority_templates)) RETURNING id`
-    ).bind(t.name, t.steps).first();
+      `INSERT INTO ${table} (name, ${field}, sort)
+       VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM ${table})) RETURNING id`
+    ).bind(t.name, t.content).first();
     return json({ id: row.id });
   }
 
@@ -160,7 +228,7 @@ async function templateRoute(request, env, method, rest) {
     const sorted = [...templates].sort((a, b) => at(a) - at(b));
     if (sorted.length) {
       await env.DB.batch(sorted.map((t, i) =>
-        env.DB.prepare('UPDATE priority_templates SET sort = ? WHERE id = ?').bind(i + 1, t.id)));
+        env.DB.prepare(`UPDATE ${table} SET sort = ? WHERE id = ?`).bind(i + 1, t.id)));
     }
     return json({ ok: true });
   }
@@ -171,18 +239,18 @@ async function templateRoute(request, env, method, rest) {
   if (!template) throw new HttpError(404, 'That template no longer exists');
 
   if (method === 'POST' && m[2]) {
-    const steps = usableSteps(template.steps, roles);
-    if (!steps.length) throw new HttpError(400, 'None of the roles in this template exist any more');
-    await env.DB.batch(replaceSteps(env, steps));
-    return json({ skipped: template.steps.length - steps.length });
+    const content = kind.usable(template[field], roles);
+    if (!kind.size(content)) throw new HttpError(400, 'None of the roles in this template exist any more');
+    await env.DB.batch(kind.apply(env, content));
+    return json({ skipped: kind.size(template[field]) - kind.size(content) });
   }
 
   if (method === 'PUT' && !m[2]) {
     const body = await readJson(request);
-    const t = cleanTemplate({ name: body?.name, steps: body?.steps }, templates, roles, template.id);
-    await env.DB.prepare('UPDATE priority_templates SET name = ?, steps = ?, starred = ? WHERE id = ?').bind(
+    const t = cleanTemplate(kind, { name: body?.name, content: body?.[field] }, templates, roles, template.id);
+    await env.DB.prepare(`UPDATE ${table} SET name = ?, ${field} = ?, starred = ? WHERE id = ?`).bind(
       t.name ?? template.name,
-      t.steps ?? stepsKey(template.steps),
+      t.content ?? kind.key(template[field]),
       (typeof body?.starred === 'boolean' ? body.starred : template.starred) ? 1 : 0,
       template.id
     ).run();
@@ -190,7 +258,7 @@ async function templateRoute(request, env, method, rest) {
   }
 
   if (method === 'DELETE' && !m[2]) {
-    await env.DB.prepare('DELETE FROM priority_templates WHERE id = ?').bind(template.id).run();
+    await env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(template.id).run();
     return json({ removed: template.id });
   }
 
@@ -359,13 +427,13 @@ async function route(request, env, url, path) {
     if (!(await isAdmin(request, env))) throw new HttpError(401, 'Wrong admin password');
 
     if (method === 'GET' && path === '/api/admin/state') {
-      const [current, templates] = await Promise.all([currentAssignment(env), getTemplates(env)]);
-      // `active` marks the template that matches the live priority order.
-      const live = stepsKey(current.steps);
-      return json({
-        ...current,
-        templates: templates.map((t) => ({ ...t, active: stepsKey(usableSteps(t.steps, current.roles)) === live })),
-      });
+      const current = await currentAssignment(env);
+      const groups = await getGroups(env, current.roles);
+      const [templates, groupTemplates] = await Promise.all([
+        templatesWithActive(env, PRIORITY_TEMPLATES, current.roles, current.steps),
+        templatesWithActive(env, GROUP_TEMPLATES, current.roles, groups),
+      ]);
+      return json({ ...current, groups, templates, groupTemplates });
     }
 
     if (method === 'PUT' && path === '/api/admin/priorities') {
@@ -374,8 +442,16 @@ async function route(request, env, url, path) {
       return json({ steps: await getSteps(env) });
     }
 
-    if (path === '/api/admin/templates' || path.startsWith('/api/admin/templates/')) {
-      return await templateRoute(request, env, method, path.slice('/api/admin/templates'.length));
+    if (method === 'PUT' && path === '/api/admin/groups') {
+      const groups = cleanLayout((await readJson(request))?.groups, await getRoles(env));
+      await replaceGroups(env, groups).run();
+      return json({ groups });
+    }
+
+    const t = path.match(/^\/api\/admin\/(templates|group-templates)(\/.*)?$/);
+    if (t) {
+      const kind = t[1] === 'templates' ? PRIORITY_TEMPLATES : GROUP_TEMPLATES;
+      return await templateRoute(kind, request, env, method, t[2] || '');
     }
 
     if (method === 'PUT' && path === '/api/admin/roles') {
