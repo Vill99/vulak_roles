@@ -5,7 +5,7 @@ Role signup for the Vulak raid. Players rank the roles they're willing to play (
 - `/` is the player signup page. Players give a toon name for every role they'll play on their own character, and can remove themselves from all roles.
 - `/sheet` is the live sheet everyone can refresh: the raid groups in summoning (CoTH) order, who fills each place, and their toon or the bot they've been given. The groups are arranged in the admin Group Editor. Anyone placed in a slot that no group has room for shows under "No group yet".
 - `/history` lists stamped sheets. "Stamp sheet" on the sheet page saves who is in every position at that moment; do it once per Vulak. A stamped sheet never changes afterwards. Anyone can stamp; deleting a stamp needs the admin password.
-- `/admin` is the admin panel (password protected), split into tabs: Roster, Sign-ups per role, Submissions, Priority order, Roles, Templates and Group Editor. Each tab has its own link, like `/admin#/templates`.
+- `/admin` is the admin panel (password protected), split into tabs: Roster, Roles, Submissions, Priority order, Role Configurator, Templates and Group Editor. Each tab has its own link, like `/admin#/templates`.
 
 ## How slotting works
 
