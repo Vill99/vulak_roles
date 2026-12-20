@@ -66,6 +66,7 @@ export function assign(roles, steps, submissions) {
   const players = submissions.map((s) => ({
     name: s.player,
     proxy: !!s.proxy,
+    botNames: s.botNames || {}, // roleId -> bot, for roles without a bot list
     // Drop roles that no longer exist and modes a role no longer allows.
     prefs: new Map(
       s.roles
@@ -234,7 +235,7 @@ export function assign(roles, steps, submissions) {
         rank: pref.rank,
         mode,
         toon: mode === 'me' ? pref.toon || null : null,
-        bot: mode === 'bot' ? botFor.get(p)?.name ?? null : null,
+        bot: mode !== 'bot' ? null : capped(r) ? botFor.get(p)?.name ?? null : players[p].botNames[r] || null,
         botProxy: mode === 'bot' ? !!botFor.get(p)?.proxy : false,
       });
     });

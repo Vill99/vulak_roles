@@ -13,7 +13,7 @@ export function groupEditor(root, { onChange, removeBox }) {
   let groups = [];         // [{start, places}], see src/groups.js
   let pool = [];           // positions not in any group
   let name = () => '';     // position -> "Cleric 5"
-  let boxes = [];          // elements per group: {title, start, list, count}
+  let boxes = null;        // elements per group: {title, start, list, count}; null = draw them again
   const open = new Set();  // positions whose details (tag, no CoTH) are showing
 
   const newPoolList = () => el('ol', { className: 'list', ariaLabel: 'Not in a group' });
@@ -28,11 +28,18 @@ export function groupEditor(root, { onChange, removeBox }) {
 
   function changed() { render(); onChange(); }
 
-  // Everything the priority order has a slot for that no group has taken. Open-ended roles
+  // Whether the priority order makes a slot for this position. Open-ended roles (DPS) have them all.
+  function inOrder(p) {
+    return slots.some((s) => s.roleId === p.roleId && (s.n === p.n || (s.unlimited && s.n <= p.n)));
+  }
+
+  // Everything the priority order has a slot for that no group has taken, in priority order. Open-ended roles
   // (DPS) offer their next number; using it brings up the one after.
   function findPool() {
     const used = new Set(groups.flatMap((g) => g.places.map(key)));
-    return roles.flatMap((r) => {
+    // Roles in the order the priority order first needs them.
+    const first = (r) => { const i = slots.findIndex((s) => s.roleId === r.id); return i < 0 ? Infinity : i; };
+    return [...roles].sort((a, b) => first(a) - first(b)).flatMap((r) => {
       const own = slots.filter((s) => s.roleId === r.id).sort((a, b) => a.n - b.n);
       const free = own.filter((s) => !s.unlimited && !used.has(key(s))).map(({ roleId, n }) => ({ roleId, n }));
       const openEnded = own.find((s) => s.unlimited);
@@ -60,6 +67,7 @@ export function groupEditor(root, { onChange, removeBox }) {
     const del = el('button', { type: 'button', className: 'icon danger', textContent: '×', title: 'Take out of this group', ariaLabel: `Take ${label} out of this group` });
     del.onclick = () => { g.places.splice(i, 1); changed(); };
     const text = el('span', { className: 'name' }, label);
+    if (!inOrder(p)) text.append(el('span', { className: 'not-in-order', textContent: ' not in the priority order', title: "The priority order in use has no slot for this position, so nobody will be put here" }));
     const pill = el('span', { className: 'pill tag', textContent: p.tag || '', hidden: !p.tag });
     text.append(' ', pill);
     if (p.coth === 'no') text.append(el('span', { className: 'no-coth', textContent: ' DO NOT COTH' }));
@@ -137,7 +145,7 @@ export function groupEditor(root, { onChange, removeBox }) {
   const note = (text) => el('li', { className: 'empty', textContent: text });
 
   function render() {
-    if (boxes.length !== groups.length) buildBoxes();
+    if (boxes?.length !== groups.length) buildBoxes();
     name = labeller(roles, slots);
     pool = findPool();
     poolList.replaceChildren(...pool.map(poolRow));
@@ -160,9 +168,8 @@ export function groupEditor(root, { onChange, removeBox }) {
         changed();
       };
 
-      b.remove.hidden = groups.length === 1;
       b.remove.ariaLabel = `Remove group ${i + 1}`;
-      const remove = () => { groups.splice(groups.indexOf(g), 1); boxes = []; changed(); };
+      const remove = () => { groups.splice(groups.indexOf(g), 1); boxes = null; changed(); };
       b.remove.onclick = () => (g.places.length ? removeBox(b.remove, remove) : remove());
     });
   }
