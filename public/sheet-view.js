@@ -28,8 +28,8 @@ function who(s) {
   return el('span', { className: 'who-toon', textContent: s.toon || '?' });
 }
 
-// Returns a function naming a place: "Cleric 5", or just "OOS Bard" when there is only one.
-// The two Pillar Mages count as Mage 1 and 2, so the first Generic Mage is Mage 3.
+// Returns a function naming a place: "Cleric 5", or just "Bard" when there is only one.
+// The two Pillar Mages count as Mage 1 and 2, so the first of the other mages (generic-mage) is Mage 3.
 export function labeller(roles, slots) {
   const names = new Map(roles.map((r) => [r.id, r.name]));
   const many = new Set(slots.filter((s) => s.n > 1).map((s) => s.roleId));

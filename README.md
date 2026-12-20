@@ -5,7 +5,7 @@ Role signup for the Vulak raid. Players rank the roles they're willing to play (
 - `/` is the player signup page. Players give a toon name for every role they'll play on their own character, and can remove themselves from all roles.
 - `/sheet` is the live sheet everyone can refresh: the raid groups in summoning (CoTH) order, who fills each place, and their toon or the bot they've been given. The groups are arranged in the admin Group Editor. Anyone placed in a slot that no group has room for shows under "No group yet".
 - `/history` lists stamped sheets. "Stamp sheet" on the sheet page saves who is in every position at that moment; do it once per Vulak. A stamped sheet never changes afterwards. Anyone can stamp; deleting a stamp needs the admin password.
-- `/admin` is the admin panel (password protected), split into tabs: Roster, Roles, Submissions, Priority order, Role Configurator, Templates and Group Editor. Each tab has its own link, like `/admin#/templates`.
+- `/admin` is the admin panel (password protected), split into tabs: Roster, Roles, Submissions, Priority order, Group Editor and Bot Configurator. Each tab has its own link, like `/admin#/priority`.
 
 ## How slotting works
 
@@ -16,11 +16,13 @@ On every request the Worker (`src/assign.js`) fills those slots in order. If a s
 - The signup page shows progress per tier and the next unfilled slots ("Most needed right now").
 - The admin panel shows the full roster, who isn't placed, and lets you edit the priority order.
 
-**Templates.** The Templates tab keeps named priority orders. Pressing Use makes one the live priority order, and assignments are refigured from it. Two templates can't hold the same order or share a name. Steps for roles that no longer exist are skipped when a template is used. Migration 0008 saves the order in place at that point as "Default".
+**Priority order templates.** The Priority order tab keeps named priority orders; the one marked In use is the live order. Pressing Use on another makes it live, refigures assignments, and puts the group template of the same name on the sheet (or no groups at all, if there is none yet). Saving the template in use changes the live order straight away. Two templates can't hold the same order or share a name. Steps for roles that no longer exist are skipped when a template is used. Migration 0008 saves the order in place at that point as "Default". Role minimums (filled between the critical steps and the extra ones) are set on the same tab and apply to every template.
 
-**Groups.** The Group Editor has one box per raid group. Positions drag between boxes, and their order in a box is the order they get CoTH'd. "Begins once CoTH'd" names the mage, summoned in another group, who starts a group. Group layouts have their own templates, with the same rules as priority templates. Migration 0011 sets up the first 7 groups and saves them as "Default".
+**Groups.** The Group Editor has one box per raid group. Positions drag between boxes, and their order in a box is the order they get CoTH'd. "Begins once CoTH'd" names the mage, summoned in another group, who starts a group. Saving the groups puts them on the sheet and saves them as the group template named after the priority template in use. Other group templates can be loaded into the editor or overwritten, and two may hold the same layout. All groups can be removed; then everyone shows under "No group yet". Migration 0011 sets up the first 7 groups and saves them as "Default".
 
-**Bots.** In the admin Roles table, each role can list bot names. That caps how many players can fill the role as a bot, and each of them is given a specific bot, shown on the sheet. A role with no bot names has no cap, and its bot players show as "name TBD". Pillar Mage (migration 0006, which replaced the old Brotheb and Policoth roles) has two bots, Brotheb and Policoth: the 1st Pillar Mage slot gets Brotheb and the 2nd gets Policoth. Migration 0004 loads the rest of the bot list. A bot written as "Name (proxy)" is a proxy bot: only players who tick "I can use proxy" on the signup page can be given one, and they get proxy bots first so normal bots stay free for everyone else. A player who ticked both Me and Bot plays their own toon, which leaves the bot for someone who can only play a bot.
+**Mages.** Migration 0012 merged Generic Mage and Safety Mage into one role, Mage (id `generic-mage`), so a bot like Wilhelme can fill either job; the safety mage is a "Safety Mage" tag in the groups. Pillar Mage stays separate. The same migration renames OOS Bard to Bard.
+
+**Bots.** In the admin Bot Configurator, each role can list bot names (a bot can only be in one role). That caps how many players can fill the role as a bot, and each of them is given a specific bot, shown on the sheet. A role with no bot names has no cap, and its bot players show as "name TBD" until an admin types their bot on the Roster tab. Pillar Mage (migration 0006, which replaced the old Brotheb and Policoth roles) has two bots, Brotheb and Policoth: the 1st Pillar Mage slot gets Brotheb and the 2nd gets Policoth. Migration 0004 loads the rest of the bot list. A bot written as "Name (proxy)" is a proxy bot: only players who tick "I can use proxy" on the signup page can be given one, and they get proxy bots first so normal bots stay free for everyone else. A player who ticked both Me and Bot plays their own toon, which leaves the bot for someone who can only play a bot.
 
 It runs as one Cloudflare Worker that serves the pages and a small API, with a D1 database for roles and submissions. Everything fits in Cloudflare's free plan.
 
@@ -89,15 +91,16 @@ Each submission is stored as:
 | POST | `/api/submit` | anyone | `{player, proxy, roles:[{roleId, modes, toon}]}` in preference order (`toon` required when `modes` has `me`) |
 | DELETE | `/api/submission?player=NAME` | anyone | Withdraw from all roles |
 | GET | `/api/admin/state` | admin | Roles, priority steps, groups, templates, submissions and the current assignment |
-| PUT | `/api/admin/priorities` | admin | Replace the priority order `{steps:[{tier, roleId, target}]}` (`target` null = no limit) |
 | POST | `/api/admin/templates` | admin | Save a template `{name, steps}`; 409 if the name or order is already saved |
-| PUT | `/api/admin/templates/ID` | admin | Change any of `{name, steps, starred}` |
+| PUT | `/api/admin/templates/ID` | admin | Change any of `{name, steps, starred}` (`target` null = no limit); changing the one in use changes the live order |
 | DELETE | `/api/admin/templates/ID` | admin | Delete a template |
-| POST | `/api/admin/templates/ID/use` | admin | Make a template the live priority order |
+| POST | `/api/admin/templates/ID/use` | admin | Make a template the live priority order and put its group template on the sheet |
 | PUT | `/api/admin/templates/order` | admin | Sort the list `{ids:[...]}` |
-| PUT | `/api/admin/groups` | admin | Replace the raid groups `{groups:[{start, places:[{roleId, n, tag, coth}]}]}`, see `src/groups.js` |
-| | `/api/admin/group-templates...` | admin | Same calls as `/api/admin/templates`, with `layout` instead of `steps` |
-| PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, min, modes, bots}]}` |
+| PUT | `/api/admin/groups` | admin | Replace the raid groups `{groups:[{start, places:[{roleId, n, tag, coth}]}]}` (see `src/groups.js`), also saved as the group template of the priority template in use |
+| | `/api/admin/group-templates...` | admin | Same calls as `/api/admin/templates` except `use`, with `layout` instead of `steps` |
+| PUT | `/api/admin/roles` | admin | Replace the role list `{roles:[{id?, name, modes, bots}]}` (minimums are kept) |
+| PUT | `/api/admin/minimums` | admin | Set minimums `{mins:{roleId: n}}` |
+| PUT | `/api/admin/bot-name` | admin | Name the bot a player uses in a role without a bot list `{player, roleId, bot}` (blank = TBD) |
 | DELETE | `/api/admin/stamps/ID` | admin | Delete a stamped sheet |
 | DELETE | `/api/admin/submissions` | admin | Clear every submission |
 | DELETE | `/api/admin/submissions/NAME` | admin | Clear one player |

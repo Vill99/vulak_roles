@@ -31,9 +31,8 @@
           <a href="#/signups">Roles</a>
           <a href="#/submissions">Submissions</a>
           <a href="#/priority">Priority order</a>
-          <a href="#/roles">Role Configurator</a>
-          <a href="#/templates">Templates</a>
           <a href="#/groups">Group Editor</a>
+          <a href="#/bots">Bot Configurator</a>
         </nav>
         <div class="row-flex">
           <span id="refreshed" class="muted" style="font-size:13px"></span>
@@ -43,12 +42,13 @@
 
       <section class="panel" data-tab="roster">
         <h2>Roster <span id="roster-summary" class="muted" style="font-weight:400;font-size:14px"></span></h2>
-        <p class="hint">Who the system would put where right now. It fills slots in priority order, moving people around if that fills more, then swaps people towards their higher-ranked choices. Updates with every submission.</p>
+        <p class="hint">Who the system would put where right now. It fills slots in priority order, moving people around if that fills more, then swaps people towards their higher-ranked choices. Updates with every submission. For roles without a bot list, like Anchor, type in the bot a player will use once you know it.</p>
         <table>
           <thead><tr><th>Slot</th><th>Player</th><th>Their rank</th><th>Toon / bot</th></tr></thead>
           <tbody id="roster"></tbody>
         </table>
         <p id="bench" class="msg muted"></p>
+        <p id="roster-msg" class="msg"></p>
       </section>
 
       <section class="panel" data-tab="signups">
@@ -76,61 +76,45 @@
         <p id="subs-msg" class="msg"></p>
       </section>
 
-      <section class="panel" data-tab="priority">
-        <h2>Priority order</h2>
-        <p class="hint">The order slots get filled and shown to players as "most needed". Drag rows to reorder them. "Up to" means fill that role until it has that many players (blank = no limit). Between the two lists, every role is topped up to its minimum. To keep several orders and switch between them, use <a href="#/templates">Templates</a>.</p>
-        <div id="priority-editor"></div>
-        <div class="row-flex" style="margin-top:10px">
-          <span style="flex:1"></span>
-          <button id="discard-steps" type="button">Discard changes</button>
-          <button id="save-steps" type="button" class="primary">Save priority order</button>
-        </div>
-        <p id="steps-msg" class="msg"></p>
-      </section>
-
-      <section class="panel" data-tab="roles">
-        <h2>Role Configurator</h2>
-        <p class="hint">Change names, minimums and whether a role can be filled by a player's own toon (Me), a shared character (Bot) or both. Listing bot names caps how many players can take that role as a bot, and each one is told which bot to play. Add "(proxy)" after a name, like "Matzoball (proxy)", for a bot that only players who ticked "I can use proxy" may get. Changes take effect when you save. Removing a role drops it from everyone's list.</p>
-        <table class="role-edit">
-          <thead><tr><th></th><th>Name</th><th class="num">Min</th><th>Me</th><th>Bot</th><th>Bot names (comma separated, blank = no limit)</th><th></th></tr></thead>
-          <tbody id="roles"></tbody>
-        </table>
-        <div class="row-flex" style="margin-top:10px">
-          <button id="add-role" type="button">+ Add role</button>
-          <span style="flex:1"></span>
-          <button id="discard-roles" type="button">Discard changes</button>
-          <button id="save-roles" type="button" class="primary">Save roles</button>
-        </div>
-        <p id="roles-msg" class="msg"></p>
-      </section>
-
-      <div class="stack" data-tab="templates">
+      <div class="stack" data-tab="priority">
         <section class="panel">
-          <h2>Saved templates</h2>
-          <p class="hint">Saved priority orders. Use replaces the live priority order straight away and refigures everyone's assignment. Star the important ones, and drag to sort the list.</p>
+          <h2>Priority order</h2>
+          <p class="hint">The order slots get filled and shown to players as "most needed". Each template is one priority order; the one marked In use is live. Use switches to another straight away, refigures everyone's assignment, and puts the group template of the same name on the sheet (with no group template of that name, nobody is in a group until you build the groups in the <a href="#/groups">Group Editor</a>). Star the important ones, and drag to sort the list.</p>
           <ol id="templates" class="list" aria-label="Saved templates"></ol>
           <p id="templates-msg" class="msg"></p>
         </section>
         <section class="panel" id="template-panel">
           <h2 id="template-title">New template</h2>
-          <p class="hint">Saving here only changes the template. The live order stays as it is until you press Use.</p>
+          <p class="hint">Drag rows to reorder them. "Up to" means fill that role until it has that many players (blank = no limit). Saving the template that's in use changes the live order straight away; any other template waits until you press Use.</p>
           <label class="field" for="template-name">Template name</label>
           <input id="template-name" type="text" maxlength="60" placeholder="e.g. Low turnout" style="width:100%;max-width:360px">
           <div id="template-editor"></div>
           <div class="row-flex" style="margin-top:10px">
-            <button id="template-from-live" type="button">Copy the live priority order</button>
+            <button id="template-from-live" type="button">Copy the order in use</button>
             <span style="flex:1"></span>
             <button id="template-cancel" type="button">Discard changes</button>
             <button id="template-save" type="button" class="primary">Save template</button>
           </div>
           <p id="template-msg" class="msg"></p>
         </section>
+        <section class="panel">
+          <h2>Minimums</h2>
+          <p class="hint">After the critical steps, every role is filled up to its minimum, then the steps beyond the minimum follow. These apply to every template.</p>
+          <div id="minimums" class="minimums"></div>
+          <div class="row-flex" style="margin-top:10px">
+            <span style="flex:1"></span>
+            <button id="discard-mins" type="button">Discard changes</button>
+            <button id="save-mins" type="button" class="primary">Save minimums</button>
+          </div>
+          <p id="mins-msg" class="msg"></p>
+        </section>
       </div>
 
       <div class="stack" data-tab="groups">
         <section class="panel">
           <h2>Group Editor</h2>
-          <p class="hint">Drag positions between groups. The order in each box is the order they get CoTH'd. Press ⋯ to add a tag or mark someone "Do not CoTH". Nothing changes on the sheet until you save.</p>
+          <p id="groups-for" class="hint"></p>
+          <p class="hint">Drag positions between groups. The positions come from the priority order in use. The order in each box is the order they get CoTH'd. Press ⋯ to add a tag (like "Safety Mage") or mark someone "Do not CoTH". Nothing changes on the sheet until you save.</p>
           <div id="group-editor"></div>
           <div class="row-flex" style="margin-top:10px">
             <span style="flex:1"></span>
@@ -141,7 +125,7 @@
         </section>
         <section class="panel">
           <h2>Group templates</h2>
-          <p class="hint">Saved group layouts. Use puts one on the sheet straight away. Update overwrites a template with the groups shown above.</p>
+          <p class="hint">Saved group layouts. Each goes with the priority order template of the same name, and the one marked In use is on the sheet. Load copies a layout into the editor above; save it from there. Update overwrites a template with the groups shown above.</p>
           <ol id="group-templates" class="list" aria-label="Group templates"></ol>
           <form id="group-template-form" class="row-flex" style="margin-top:10px">
             <input id="group-template-name" type="text" maxlength="60" placeholder="Template name" aria-label="Template name" style="flex:1;max-width:360px">
@@ -150,6 +134,22 @@
           <p id="group-templates-msg" class="msg"></p>
         </section>
       </div>
+
+      <section class="panel" data-tab="bots">
+        <h2>Bot Configurator</h2>
+        <p class="hint">Change names and whether a role can be filled by a player's own toon (Me), a shared character (Bot) or both. Listing bot names caps how many players can take that role as a bot, and each one is told which bot to play. Add "(proxy)" after a name, like "Matzoball (proxy)", for a bot that only players who ticked "I can use proxy" may get. A bot can only be listed under one role. With no names, any number of players can take the role as a bot, and you name their bot on the Roster tab once it's known. Minimums are set on the Priority order tab. Changes take effect when you save. Removing a role drops it from everyone's list.</p>
+        <table class="role-edit">
+          <thead><tr><th></th><th>Name</th><th>Me</th><th>Bot</th><th>Bot names (comma separated, blank = no limit)</th><th></th></tr></thead>
+          <tbody id="roles"></tbody>
+        </table>
+        <div class="row-flex" style="margin-top:10px">
+          <button id="add-role" type="button">+ Add role</button>
+          <span style="flex:1"></span>
+          <button id="discard-roles" type="button">Discard changes</button>
+          <button id="save-roles" type="button" class="primary">Save roles</button>
+        </div>
+        <p id="roles-msg" class="msg"></p>
+      </section>
     </div>
   </main>
 
